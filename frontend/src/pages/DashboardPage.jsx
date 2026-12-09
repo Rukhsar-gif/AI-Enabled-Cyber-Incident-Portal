@@ -20,12 +20,14 @@ export default function DashboardPage() {
   const [recentIncidents, setRecentIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetchError, setFetchError] = useState(null);
+
   // Incrementing this triggers the useEffect to re-run (manual Retry)
   const [retryCount, setRetryCount] = useState(0);
   const navigate = useNavigate();
 
   // Ensure the one-time auto-retry fires exactly once across all renders
   const hasAutoRetried = useRef(false);
+
   // Keep a reference to the pending retry timer for cleanup on unmount
   const retryTimerRef = useRef(null);
 
@@ -35,28 +37,42 @@ export default function DashboardPage() {
     const fetchData = async () => {
       setLoading(true);
       setFetchError(null);
+
       try {
         const [statsRes, incidentsRes] = await Promise.all([
           incidentsAPI.getStats(),
-          incidentsAPI.getPage({ page: 0, size: 5, sortBy: 'createdAt', direction: 'desc' }),
+          incidentsAPI.getPage({
+            page: 0,
+            size: 5,
+            sortBy: 'createdAt',
+            direction: 'desc',
+          }),
         ]);
+
         if (!isCurrent) return;
+
         setStats(statsRes.data);
         setRecentIncidents(incidentsRes.data?.content || []);
       } catch (err) {
         console.error('Failed to fetch dashboard data:', err);
-        if (!isCurrent) return;
-        setFetchError('Failed to load dashboard data. The server may be starting up or unreachable.');
 
-        // Schedule exactly one automatic retry after 3 seconds (initial load failure only)
+        if (!isCurrent) return;
+
+        setFetchError(
+          'Failed to load dashboard data. The server may be starting up or unreachable.'
+        );
+
+        // Schedule exactly one automatic retry after 3 seconds
         if (!hasAutoRetried.current) {
           hasAutoRetried.current = true;
+
           retryTimerRef.current = setTimeout(() => {
             if (isCurrent) {
               setRetryCount((c) => c + 1);
             }
           }, 3000);
-          // Keep the loading spinner up while we wait for the auto-retry
+
+          // Keep the loading spinner up while waiting for auto-retry
           return;
         }
       } finally {
@@ -68,6 +84,7 @@ export default function DashboardPage() {
 
     return () => {
       isCurrent = false;
+
       if (retryTimerRef.current) {
         clearTimeout(retryTimerRef.current);
         retryTimerRef.current = null;
@@ -91,12 +108,16 @@ export default function DashboardPage() {
 
   return (
     <div className="page-container">
+
+      {/* Defence Cyber Safety Dashboard Header */}
       <div className="page-header">
-        <h1>SOC Threat Intelligence Dashboard</h1>
-        <p>Real-time overview of active security incidents, SLA metrics, and risk distribution</p>
+        <h1>AI-Enabled Cyber Incident & Safety Portal for Defence</h1>
+        <p>
+          Real-time threat monitoring, AI-driven classification, and emergency response operations
+        </p>
       </div>
 
-      {/* Error banner — shown only when a fetch has failed */}
+      {/* Error Banner */}
       {fetchError && (
         <div
           role="alert"
@@ -115,10 +136,17 @@ export default function DashboardPage() {
             fontWeight: 500,
           }}
         >
-          <span style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
+          <span
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 'var(--space-2)',
+            }}
+          >
             <AlertTriangle size={16} />
             {fetchError}
           </span>
+
           <button
             className="btn btn-secondary btn-sm"
             onClick={handleRetry}
@@ -130,9 +158,15 @@ export default function DashboardPage() {
         </div>
       )}
 
-      {/* Interactive Clickable Stats Grid */}
-      <div className="stats-grid stagger" style={{ marginBottom: 'var(--space-6)' }}>
-        <div onClick={() => navigate('/incidents')} style={{ cursor: 'pointer' }}>
+      {/* Dashboard Statistics */}
+      <div
+        className="stats-grid stagger"
+        style={{ marginBottom: 'var(--space-6)' }}
+      >
+        <div
+          onClick={() => navigate('/incidents')}
+          style={{ cursor: 'pointer' }}
+        >
           <StatsCard
             label="Total Incidents"
             value={stats?.total || 0}
@@ -140,7 +174,11 @@ export default function DashboardPage() {
             variant="accent"
           />
         </div>
-        <div onClick={() => navigate('/incidents')} style={{ cursor: 'pointer' }}>
+
+        <div
+          onClick={() => navigate('/incidents')}
+          style={{ cursor: 'pointer' }}
+        >
           <StatsCard
             label="Open Incidents"
             value={stats?.open || 0}
@@ -148,17 +186,25 @@ export default function DashboardPage() {
             variant="warning"
           />
         </div>
-        <div onClick={() => navigate('/incidents')} style={{ cursor: 'pointer' }}>
+
+        <div
+          onClick={() => navigate('/incidents')}
+          style={{ cursor: 'pointer' }}
+        >
           <StatsCard
-            label="Critical Alerts"
+            label="Critical Incidents"
             value={stats?.critical || 0}
             icon={Activity}
             variant="danger"
           />
         </div>
-        <div onClick={() => navigate('/incidents')} style={{ cursor: 'pointer' }}>
+
+        <div
+          onClick={() => navigate('/incidents')}
+          style={{ cursor: 'pointer' }}
+        >
           <StatsCard
-            label="Avg Risk Score"
+            label="Average Risk Score"
             value={stats?.averageRiskScore || 0}
             icon={TrendingUp}
             variant="accent"
@@ -167,38 +213,120 @@ export default function DashboardPage() {
       </div>
 
       {/* Visual Charts Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-6)', marginBottom: 'var(--space-8)' }}>
+      <div
+        style={{
+          display: 'grid',
+          gridTemplateColumns: '1fr 1fr',
+          gap: 'var(--space-6)',
+          marginBottom: 'var(--space-8)',
+        }}
+      >
+
         {/* Severity Distribution Chart */}
         <div className="card animate-fade-in">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-5)' }}>
-            <h3 style={{ fontSize: 'var(--font-size-lg)', fontWeight: 700, margin: 0, color: 'var(--color-text-primary)' }}>
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 'var(--space-5)',
+            }}
+          >
+            <h3
+              style={{
+                fontSize: 'var(--font-size-lg)',
+                fontWeight: 700,
+                margin: 0,
+                color: 'var(--color-text-primary)',
+              }}
+            >
               Severity Breakdown
             </h3>
-            <PieChart size={18} style={{ color: '#3b82f6' }} />
+
+            <PieChart
+              size={18}
+              style={{ color: '#3b82f6' }}
+            />
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 'var(--space-4)',
+            }}
+          >
             {[
-              { label: 'Critical (P1)', value: stats?.critical || 0, color: 'var(--color-critical)' },
-              { label: 'High (P2)', value: stats?.high || 0, color: 'var(--color-high)' },
-              { label: 'Medium (P3)', value: stats?.medium || 0, color: 'var(--color-medium)' },
-              { label: 'Low (P4)', value: stats?.low || 0, color: 'var(--color-low)' },
+              {
+                label: 'Critical (P1)',
+                value: stats?.critical || 0,
+                color: 'var(--color-critical)',
+              },
+              {
+                label: 'High (P2)',
+                value: stats?.high || 0,
+                color: 'var(--color-high)',
+              },
+              {
+                label: 'Medium (P3)',
+                value: stats?.medium || 0,
+                color: 'var(--color-medium)',
+              },
+              {
+                label: 'Low (P4)',
+                value: stats?.low || 0,
+                color: 'var(--color-low)',
+              },
             ].map(({ label, value, color }) => {
               const total = stats?.total || 1;
               const pct = Math.round((value / total) * 100);
+
               return (
                 <div key={label}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-1)', fontSize: 'var(--font-size-sm)' }}>
-                    <span style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
-                    <span style={{ fontWeight: 600, color }}>{value} ({pct}%)</span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      marginBottom: 'var(--space-1)',
+                      fontSize: 'var(--font-size-sm)',
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: 'var(--color-text-secondary)',
+                      }}
+                    >
+                      {label}
+                    </span>
+
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color,
+                      }}
+                    >
+                      {value} ({pct}%)
+                    </span>
                   </div>
-                  <div style={{ height: 8, borderRadius: 'var(--radius-full)', background: 'var(--color-bg-glass)', overflow: 'hidden' }}>
-                    <div style={{
-                      height: '100%',
-                      width: `${pct}%`,
+
+                  <div
+                    style={{
+                      height: 8,
                       borderRadius: 'var(--radius-full)',
-                      background: color,
-                      transition: 'width 1s cubic-bezier(0.4, 0, 0.2, 1)',
-                    }} />
+                      background: 'var(--color-bg-glass)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${pct}%`,
+                        borderRadius: 'var(--radius-full)',
+                        background: color,
+                        transition:
+                          'width 1s cubic-bezier(0.4, 0, 0.2, 1)',
+                      }}
+                    />
                   </div>
                 </div>
               );
@@ -206,56 +334,159 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Status Lifecycle Chart */}
+        {/* Incident Lifecycle Chart */}
         <div className="card animate-fade-in">
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 'var(--space-5)' }}>
-            <h3 style={{ fontSize: 'var(--font-size-lg)', fontWeight: 700, margin: 0, color: 'var(--color-text-primary)' }}>
-              Lifecycle Pipeline
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              marginBottom: 'var(--space-5)',
+            }}
+          >
+            <h3
+              style={{
+                fontSize: 'var(--font-size-lg)',
+                fontWeight: 700,
+                margin: 0,
+                color: 'var(--color-text-primary)',
+              }}
+            >
+              Incident Lifecycle
             </h3>
-            <BarChart2 size={18} style={{ color: '#10b981' }} />
+
+            <BarChart2
+              size={18}
+              style={{ color: '#10b981' }}
+            />
           </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)' }}>
+
+          <div
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 'var(--space-4)',
+            }}
+          >
             {[
-              { label: 'Open', value: stats?.open || 0, color: 'var(--color-open)' },
-              { label: 'Investigating', value: stats?.investigating || 0, color: 'var(--color-investigating)' },
-              { label: 'Waiting Evidence', value: stats?.waiting_evidence || 0, color: '#f59e0b' },
-              { label: 'Resolved', value: stats?.resolved || 0, color: 'var(--color-resolved)' },
-              { label: 'Closed', value: stats?.closed || 0, color: '#64748b' },
+              {
+                label: 'Open',
+                value: stats?.open || 0,
+                color: 'var(--color-open)',
+              },
+              {
+                label: 'Investigating',
+                value: stats?.investigating || 0,
+                color: 'var(--color-investigating)',
+              },
+              {
+                label: 'Waiting Evidence',
+                value: stats?.waiting_evidence || 0,
+                color: '#f59e0b',
+              },
+              {
+                label: 'Resolved',
+                value: stats?.resolved || 0,
+                color: 'var(--color-resolved)',
+              },
+              {
+                label: 'Closed',
+                value: stats?.closed || 0,
+                color: '#64748b',
+              },
             ].map(({ label, value, color }) => {
               const total = stats?.total || 1;
               const pct = Math.round((value / total) * 100);
+
               return (
                 <div key={label}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 'var(--space-1)', fontSize: 'var(--font-size-sm)' }}>
-                    <span style={{ color: 'var(--color-text-secondary)' }}>{label}</span>
-                    <span style={{ fontWeight: 600, color }}>{value} ({pct}%)</span>
+                  <div
+                    style={{
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      marginBottom: 'var(--space-1)',
+                      fontSize: 'var(--font-size-sm)',
+                    }}
+                  >
+                    <span
+                      style={{
+                        color: 'var(--color-text-secondary)',
+                      }}
+                    >
+                      {label}
+                    </span>
+
+                    <span
+                      style={{
+                        fontWeight: 600,
+                        color,
+                      }}
+                    >
+                      {value} ({pct}%)
+                    </span>
                   </div>
-                  <div style={{ height: 8, borderRadius: 'var(--radius-full)', background: 'var(--color-bg-glass)', overflow: 'hidden' }}>
-                    <div style={{
-                      height: '100%',
-                      width: `${pct}%`,
+
+                  <div
+                    style={{
+                      height: 8,
                       borderRadius: 'var(--radius-full)',
-                      background: color,
-                      transition: 'width 1s cubic-bezier(0.4, 0, 0.2, 1)',
-                    }} />
+                      background: 'var(--color-bg-glass)',
+                      overflow: 'hidden',
+                    }}
+                  >
+                    <div
+                      style={{
+                        height: '100%',
+                        width: `${pct}%`,
+                        borderRadius: 'var(--radius-full)',
+                        background: color,
+                        transition:
+                          'width 1s cubic-bezier(0.4, 0, 0.2, 1)',
+                      }}
+                    />
                   </div>
                 </div>
               );
             })}
           </div>
 
-          <div style={{ display: 'flex', gap: 'var(--space-4)', marginTop: 'var(--space-6)' }}>
-            <StatsCard label="Resolved SLA" value={stats?.resolved || 0} icon={ShieldCheck} variant="success" />
+          <div
+            style={{
+              display: 'flex',
+              gap: 'var(--space-4)',
+              marginTop: 'var(--space-6)',
+            }}
+          >
+            <StatsCard
+              label="Resolved SLA"
+              value={stats?.resolved || 0}
+              icon={ShieldCheck}
+              variant="success"
+            />
           </div>
         </div>
       </div>
 
-      {/* Recent Incidents */}
+      {/* Recent Defence Cyber Incidents */}
       <div className="animate-fade-in">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-5)' }}>
-          <h3 style={{ fontSize: 'var(--font-size-lg)', fontWeight: 700, color: 'var(--color-text-primary)' }}>
-            Active Security Incidents
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            marginBottom: 'var(--space-5)',
+          }}
+        >
+          <h3
+            style={{
+              fontSize: 'var(--font-size-lg)',
+              fontWeight: 700,
+              color: 'var(--color-text-primary)',
+            }}
+          >
+            Active Defence Cyber Incidents
           </h3>
+
           <button
             className="btn btn-secondary btn-sm"
             onClick={() => navigate('/incidents')}
@@ -268,7 +499,10 @@ export default function DashboardPage() {
         {recentIncidents.length > 0 ? (
           <div className="incident-list stagger">
             {recentIncidents.map((incident) => (
-              <IncidentCard key={incident.id} incident={incident} />
+              <IncidentCard
+                key={incident.id}
+                incident={incident}
+              />
             ))}
           </div>
         ) : (
@@ -276,8 +510,13 @@ export default function DashboardPage() {
             <div className="empty-state-icon">
               <ShieldCheck size={48} />
             </div>
-            <h3>No active incidents reported</h3>
-            <p>Everything looks clear. Click "Report Incident" to log a threat.</p>
+
+            <h3>No active defence cyber incidents reported</h3>
+
+            <p>
+              Everything looks clear. Click "Report Incident" to
+              report a defence cyber incident.
+            </p>
           </div>
         )}
       </div>

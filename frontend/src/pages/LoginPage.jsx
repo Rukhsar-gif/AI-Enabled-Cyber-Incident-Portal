@@ -44,7 +44,7 @@ export default function LoginPage() {
           <div className="auth-logo-icon">
             <Shield size={24} />
           </div>
-          <h2>ThreatGuard</h2>
+          <h2 style={{ fontSize: '1.15rem', textAlign: 'center' }}>AI-Enabled Cyber Incident & Safety Portal for Defence</h2>
         </div>
 
         <h1 className="auth-title">Welcome back</h1>

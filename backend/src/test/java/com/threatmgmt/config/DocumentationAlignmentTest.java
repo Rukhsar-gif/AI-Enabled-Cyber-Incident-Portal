@@ -16,7 +16,7 @@ class DocumentationAlignmentTest {
     void readmeDocumentsImplementedCapabilitiesAndCaveats() throws IOException {
         String readme = Files.readString(Path.of("..", "README.md"));
 
-        assertTrue(readme.contains("deterministic client-side helpers"));
+        assertTrue(readme.contains("rule-based threat analysis service"));
         assertTrue(readme.contains("/api/v1/incidents/analytics"));
         assertTrue(readme.contains("/api/v1/incidents/page"));
         assertTrue(readme.contains("database-level immutability is not claimed"));

@@ -63,7 +63,16 @@ export function AuthProvider({ children }) {
   };
 
   const isAnalyst = () => {
-    return Boolean(user?.roles?.includes("ROLE_ANALYST"));
+    return Boolean(user?.roles?.includes("ROLE_ANALYST")) || isAdmin();
+  };
+
+  // A plain reporting user: signed in, but not an analyst or administrator.
+  const isUser = () => Boolean(user) && !isAnalyst();
+
+  const roleLabel = () => {
+    if (isAdmin()) return "Administrator";
+    if (isAnalyst()) return "SOC Analyst";
+    return "User";
   };
   
   const isAuthenticated = () => {
@@ -79,6 +88,8 @@ export function AuthProvider({ children }) {
     logout,
     isAdmin,
     isAnalyst,
+    isUser,
+    roleLabel,
     isAuthenticated,
   };
 

@@ -82,10 +82,19 @@ app:
     mail-from: ${APP_PASSWORD_RESET_MAIL_FROM:no-reply@threatguard.local}
   websocket:
     allowed-origins: ${APP_WEBSOCKET_ALLOWED_ORIGINS:${APP_CORS_ALLOWED_ORIGINS:http://localhost:5173}}
+  # Demo accounts + sample incidents. OFF by default; never enable on a public deployment.
+  seed:
+    enabled: ${APP_SEED_ENABLED:false}
+    demo-password: ${APP_SEED_DEMO_PASSWORD:Demo@12345}
+  # Creates the first administrator (public sign-up only creates USER accounts).
+  bootstrap-admin:
+    username: ${APP_BOOTSTRAP_ADMIN_USERNAME:}
+    password: ${APP_BOOTSTRAP_ADMIN_PASSWORD:}
+    email: ${APP_BOOTSTRAP_ADMIN_EMAIL:}
 
 logging:
   pattern:
     console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %-5level [%thread] %logger{36} [correlationId=%X{correlationId}] - %msg%n"
   level:
-    com.threatmgmt: DEBUG
-    org.springframework.security: DEBUG
+    com.threatmgmt: INFO
+    org.springframework.security: WARN

@@ -12,7 +12,7 @@
 
 **ThreatGuard** is a full-stack Security Operations Center (SOC) reference application for reporting, investigating, triaging, collaborating on, and resolving physical and cybersecurity incidents.
 
-Built with a **Spring Boot 3.3** backend, **Redis (Upstash)** in-memory cache layer, **Supabase PostgreSQL** (with an optional local PostgreSQL container), and a responsive **React 19** dashboard. The current AI-labelled experiences are deterministic client-side helpers; they do not call an external LLM service.
+Built with a **Spring Boot 3.3** backend, **Redis (Upstash)** in-memory cache layer, **Supabase PostgreSQL** (with an optional local PostgreSQL container), and a responsive **React 19** dashboard. The AI features are a rule-based threat analysis service that runs inside the Spring Boot backend (`POST /api/v1/analysis/analyze`); it does not call an external LLM service, so it works offline and gives repeatable results.
 
 ---
 
@@ -65,9 +65,11 @@ ThreatGuard integrates **Spring Cache + Spring Data Redis (Lettuce)** to elimina
 ## 🚀 Key Feature Modules
 
 ### 1. 🔒 Hardened Authentication & Role-Based Access Control (RBAC)
-- **Role Selection Cards**: Register as a **SOC Analyst** or **Administrator** directly on the sign-up page.
-- **First-User Bootstrap**: The first registered system account automatically receives `ROLE_SUPER_ADMIN`.
-- **Effective Role Hierarchy**: A `ROLE_SUPER_ADMIN` account is treated as an administrator and analyst by the database-backed authority mapping; ordinary registration accepts only `ANALYST` or `ADMIN`.
+- **Public sign-up creates a `ROLE_USER` account only.** A regular user can report incidents, upload evidence and follow only their own incidents. Nobody can pick a privileged role at registration.
+- **Roles**: `ROLE_USER` (report and track own incidents), `ROLE_ANALYST` (investigate assigned incidents, update status, review AI output), `ROLE_ADMIN` (see all incidents, assign analysts, manage users and categories, statistics) and `ROLE_SUPER_ADMIN` (protected; treated as administrator and analyst).
+- **Roles are read from the database on every request**, so demoting an account takes effect immediately instead of when its token expires.
+- **First administrator**: set `APP_BOOTSTRAP_ADMIN_USERNAME` and `APP_BOOTSTRAP_ADMIN_PASSWORD` once; the account is created at start-up. Administrators then promote other accounts from **User Admin**.
+- **Password rules**: 8-100 characters with at least one letter and one number; passwords are stored as BCrypt hashes.
 - **Login Identifier**: Authentication accepts either username or registered email address.
 - **Admin User Management Console (`/admin/users`)**: Dedicated admin control panel to view registered analyst accounts, manage roles (`ANALYST` / `ADMIN`), and review active assigned workloads.
 
@@ -79,7 +81,12 @@ ThreatGuard integrates **Spring Cache + Spring Data Redis (Lettuce)** to elimina
   - **Evidence Files**: Multi-media file manager supporting screenshots, log files, PDFs, audio/video.
 - **Lifecycle Stepper**: Visual 5-step progress pipeline (`OPEN` → `INVESTIGATING` → `WAITING_EVIDENCE` → `RESOLVED` → `CLOSED`).
 
-### 3. AI-Labelled Client Helpers
+### 3. AI Threat Analysis
+- **Backend analysis service (`ThreatAnalysisService`)**: analyses the complaint text, predicts a threat category with a confidence score, suggests severity, risk score and priority, lists the matched indicators and generates recommendations for that category. It runs automatically when an incident is reported and can be re-run from the incident page.
+- **Analyst review**: analysts can mark the AI classification as reviewed (`PATCH /api/v1/incidents/{id}/ai-assessment/review`).
+- **Admin-managed categories**: administrators add, edit, disable and enable categories from **Categories** (`/api/v1/categories`).
+
+#### Additional client-side helpers
 - **Floating Assistant (`AiCopilotWidget.jsx`)**: An authenticated client-side helper that fetches incidents and applies deterministic keyword rules for common investigation prompts.
 - **Auto-Suggestion (`CreateIncidentPage.jsx`)**: A local keyword heuristic suggests severity, category, priority (`P1-P4`), and risk score; the user remains responsible for the submitted values.
 - **Executive Summary Preview (`IncidentDetailPage.jsx`)**: Generates a deterministic client-side summary from incident fields. There is no external LLM or backend AI endpoint in the current implementation.
@@ -140,6 +147,14 @@ Interactive OpenAPI documentation is available when running the backend:
 | `POST` | `/api/v1/auth/forgot-password` | Public | Requests a reset link using a username or email without revealing account existence |
 | `POST` | `/api/v1/auth/reset-password` | Public | Applies a valid, unexpired, single-use reset token to a new BCrypt password |
 
+#### Categories (`/api/v1/categories`)
+| Method | Endpoint | Access | Description |
+| :--- | :--- | :--- | :--- |
+| `GET` | `/api/v1/categories` | Authenticated | List active categories (`?includeInactive=true` for admins) |
+| `POST` | `/api/v1/categories` | Admin | Add a category |
+| `PUT` | `/api/v1/categories/{id}` | Admin | Rename, re-describe, enable or disable a category |
+| `DELETE` | `/api/v1/categories/{id}` | Admin | Disable a category (soft delete; existing incidents keep it) |
+
 #### Incidents (`/api/v1/incidents`)
 | Method | Endpoint | Access | Description |
 | :--- | :--- | :--- | :--- |
@@ -150,7 +165,7 @@ Interactive OpenAPI documentation is available when running the backend:
 | `GET` | `/api/v1/incidents/search?q=` | Authenticated | Full-text PostgreSQL native search |
 | `GET` | `/api/v1/incidents/stats` | Authenticated | Get scoped dashboard counts and risk metrics |
 | `GET` | `/api/v1/incidents/analytics` | Authenticated | Get server-derived scoped analytics metrics |
-| `POST` | `/api/v1/incidents` | Analyst, Admin | Create a new security incident |
+| `POST` | `/api/v1/incidents` | User, Analyst, Admin | Report a new security incident |
 | `PUT` | `/api/v1/incidents/{id}` | Analyst, Admin | Update incident details |
 | `PATCH` | `/api/v1/incidents/{id}/status` | Admin, Super Admin | Update lifecycle status (`OPEN`, `INVESTIGATING`, etc.) |
 | `PATCH` | `/api/v1/incidents/{id}/assign` | Admin, Super Admin | Assign analyst to incident |
@@ -300,3 +315,23 @@ Contributions are warmly welcomed! Please read our [**Contributing Guide**](CONT
 ## 📄 License
 
 Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for details.
+
+
+---
+
+## ▶️ Quick Start With Demo Data
+
+1. Backend (`backend/`): run with the `local` profile, which uses an in-memory H2 database and creates demo data:
+   `mvn spring-boot:run -Dspring-boot.run.profiles=local`
+2. Frontend (`frontend/`): `npm install && npm run dev`, then open http://localhost:5173
+3. Sign in with a demo account (password `Demo@12345`):
+
+| Username | Role | What to try |
+| :--- | :--- | :--- |
+| `admin` | Administrator | Dashboard statistics, all incidents, assign analysts, **User Admin**, **Categories** |
+| `analyst1`, `analyst2` | SOC Analyst | Assigned incidents, status updates, AI review |
+| `user1`, `user2` | User | Report an incident, view own incident history |
+
+Ten sample incidents (ransomware, phishing, intrusion, insider threat, ...) are created with AI classification, risk score and recommendations already filled in.
+
+Demo data is controlled by `APP_SEED_ENABLED` (default `false` outside the `local` profile). **Never enable it on a public deployment**, because the demo accounts share a well-known password. See `backend/.env.example` and `frontend/.env.example` for all settings.

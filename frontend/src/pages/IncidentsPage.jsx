@@ -1,7 +1,8 @@
-import { useEffect, useState, useCallback } from 'react';
+
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import axios from 'axios';
-import { incidentsAPI } from '../api/client';
+import { incidentsAPI, categoriesAPI } from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import IncidentCard from '../components/IncidentCard';
 import SearchBar from '../components/SearchBar';
@@ -9,12 +10,38 @@ import { exportIncidentsCSV } from '../utils/exportUtils';
 import { subscribeToIncidentUpdates } from '../utils/incidentCollaboration';
 import { PlusCircle, AlertTriangle, Download, Star } from 'lucide-react';
 
+// Filter constants
 const SEVERITY_FILTERS = ['ALL', 'CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
 const PRIORITY_FILTERS = ['ALL', 'P1', 'P2', 'P3', 'P4'];
-const STATUS_FILTERS = ['ALL', 'OPEN', 'INVESTIGATING', 'WAITING_EVIDENCE', 'RESOLVED', 'CLOSED'];
-const CATEGORY_FILTERS = ['ALL', 'WORKPLACE_VIOLENCE', 'THREAT', 'SUSPICIOUS_ACTIVITY', 'CYBER_THREAT', 'PHYSICAL_SECURITY'];
+
+const STATUS_FILTERS = [
+  'ALL',
+  'OPEN',
+  'INVESTIGATING',
+  'WAITING_EVIDENCE',
+  'RESOLVED',
+  'CLOSED',
+];
+
+// Fallback list, used if the category service cannot be reached.
+const DEFAULT_CATEGORY_FILTERS = [
+  'ALL',
+  'MALWARE',
+  'PHISHING',
+  'RANSOMWARE',
+  'UNAUTHORIZED_ACCESS',
+  'DATA_BREACH',
+  'NETWORK_INTRUSION',
+  'INSIDER_THREAT',
+  'DENIAL_OF_SERVICE',
+  'SUSPICIOUS_ACTIVITY',
+  'OTHER',
+];
+
 const PAGE_SIZE = 20;
 
+// Build API query parameters
 function buildIncidentQueryParams({
   page,
   pageSize,
@@ -34,6 +61,7 @@ function buildIncidentQueryParams({
   };
 
   const query = searchQuery?.trim();
+
   if (query) {
     params.q = query;
   }
@@ -65,8 +93,10 @@ function buildIncidentQueryParams({
   return params;
 }
 
+// Parse API response
 function parseIncidentPageResponse(pageData, pageSize) {
   let items = [];
+
   if (Array.isArray(pageData?.content)) {
     items = pageData.content;
   } else if (Array.isArray(pageData)) {
@@ -77,38 +107,74 @@ function parseIncidentPageResponse(pageData, pageSize) {
   const computedPages = Math.ceil(totalElements / pageSize) || 1;
   const totalPages = pageData?.totalPages ?? computedPages;
 
-  return { items, totalElements, totalPages };
+  return {
+    items,
+    totalElements,
+    totalPages,
+  };
 }
 
 export default function IncidentsPage() {
+  const [categoryFilters, setCategoryFilters] = useState(DEFAULT_CATEGORY_FILTERS);
+
+  // Load admin-managed categories for the filter bar.
+  useEffect(() => {
+    let ignore = false;
+
+    categoriesAPI.getAll()
+      .then((res) => {
+        const names = (res.data || []).map((c) => c.name);
+        if (!ignore && names.length > 0) {
+          setCategoryFilters(['ALL', ...names]);
+        }
+      })
+      .catch(() => {});
+
+    return () => {
+      ignore = true;
+    };
+  }, []);
+
   const { user, token } = useAuth();
+  const navigate = useNavigate();
+
+  // Incident state
   const [incidents, setIncidents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
 
-  // Pagination State (zero-based)
+  // Pagination state
   const [page, setPage] = useState(0);
   const [totalElements, setTotalElements] = useState(0);
   const [totalPages, setTotalPages] = useState(0);
 
-  // Workspace Tabs
-  const [workspaceTab, setWorkspaceTab] = useState('ALL'); // ALL, ASSIGNED_TO_ME, REPORTED_BY_ME, RESOLVED
+  // Workspace tabs
+  const [workspaceTab, setWorkspaceTab] = useState('ALL');
 
-  // Filter States
+  // Filter states
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [priorityFilter, setPriorityFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [categoryFilter, setCategoryFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
-  const navigate = useNavigate();
+  // Extract IDs from currently loaded incidents
+  const incidentIds = useMemo(
+    () =>
+      incidents
+        .map((incident) => incident.id)
+        .filter((id) => id !== null && id !== undefined),
+    [incidents]
+  );
 
+  // Fetch incidents
   useEffect(() => {
     const controller = new AbortController();
     let isCurrent = true;
 
     const fetchIncidents = async () => {
       setFetching(true);
+
       try {
         const params = buildIncidentQueryParams({
           page,
@@ -122,17 +188,30 @@ export default function IncidentsPage() {
           username: user?.username,
         });
 
-        const res = await incidentsAPI.getPage(params, { signal: controller.signal });
+        const res = await incidentsAPI.getPage(params, {
+          signal: controller.signal,
+        });
+
         if (isCurrent && res.data) {
-          const { items, totalElements: total, totalPages: pages } = parseIncidentPageResponse(res.data, PAGE_SIZE);
+          const {
+            items,
+            totalElements: total,
+            totalPages: pages,
+          } = parseIncidentPageResponse(res.data, PAGE_SIZE);
+
           setIncidents(items);
           setTotalElements(total);
           setTotalPages(pages);
         }
       } catch (err) {
-        if (axios.isCancel?.(err) || err.name === 'CanceledError' || err.name === 'AbortError') {
+        if (
+          axios.isCancel?.(err) ||
+          err.name === 'CanceledError' ||
+          err.name === 'AbortError'
+        ) {
           return;
         }
+
         if (isCurrent) {
           console.error('Failed to fetch incidents:', err);
         }
@@ -150,18 +229,57 @@ export default function IncidentsPage() {
       isCurrent = false;
       controller.abort();
     };
-  }, [page, severityFilter, priorityFilter, statusFilter, categoryFilter, searchQuery, workspaceTab, user]);
+  }, [
+    page,
+    severityFilter,
+    priorityFilter,
+    statusFilter,
+    categoryFilter,
+    searchQuery,
+    workspaceTab,
+    user?.username,
+  ]);
 
-  useEffect(() => subscribeToIncidentUpdates(token, (event) => {
-    if (event.eventType !== 'INCIDENT_STATUS_CHANGED') return;
-    setIncidents((current) => current.map((incident) => {
-      if (incident.id === event.incidentId) {
-        return { ...incident, status: event.status, updatedAt: event.occurredAt };
+  // Live incident updates
+  useEffect(() => {
+    if (!token || incidentIds.length === 0) {
+      return undefined;
+    }
+
+    const unsubscribe = subscribeToIncidentUpdates(
+      token,
+      incidentIds,
+      (event) => {
+        if (event.eventType !== 'STATUS_CHANGED') {
+          return;
+        }
+
+        setIncidents((current) =>
+          current.map((incident) => {
+            if (
+              String(incident.id) === String(event.incidentId)
+            ) {
+              return {
+                ...incident,
+                status: event.status,
+                updatedAt: event.occurredAt || incident.updatedAt,
+              };
+            }
+
+            return incident;
+          })
+        );
       }
-      return incident;
-    }));
-  }), [token]);
+    );
 
+    return () => {
+      if (typeof unsubscribe === 'function') {
+        unsubscribe();
+      }
+    };
+  }, [token, incidentIds]);
+
+  // Saved search presets
   const handleApplyPreset = (presetName) => {
     setSeverityFilter('ALL');
     setPriorityFilter('ALL');
@@ -182,21 +300,25 @@ export default function IncidentsPage() {
     }
   };
 
-  const handleFilterChange = (setter, val) => {
-    setter(val);
+  // Handle filter changes
+  const handleFilterChange = (setter, value) => {
+    setter(value);
     setPage(0);
   };
 
+  // Handle workspace tab changes
   const handleWorkspaceTabChange = (tabId) => {
     setWorkspaceTab(tabId);
     setPage(0);
   };
 
+  // Handle search
   const handleSearch = useCallback((query) => {
     setSearchQuery(query);
     setPage(0);
   }, []);
 
+  // Loading screen
   if (loading) {
     return (
       <div className="page-container">
@@ -209,13 +331,29 @@ export default function IncidentsPage() {
 
   return (
     <div className="page-container">
-      <div className="incident-workspace-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 'var(--space-6)' }}>
+
+      {/* Workspace Header */}
+      <div
+        className="incident-workspace-header"
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'flex-start',
+          marginBottom: 'var(--space-6)',
+        }}
+      >
         <div className="page-header" style={{ marginBottom: 0 }}>
           <h1>SOC Incident Workspace</h1>
-          <p>{totalElements} incident{totalElements !== 1 ? 's' : ''} active in current view</p>
+          <p>
+            {totalElements} incident
+            {totalElements !== 1 ? 's' : ''} active in current view
+          </p>
         </div>
 
-        <div className="incident-workspace-actions" style={{ display: 'flex', gap: '10px' }}>
+        <div
+          className="incident-workspace-actions"
+          style={{ display: 'flex', gap: '10px' }}
+        >
           <button
             className="btn btn-secondary"
             onClick={() => exportIncidentsCSV(incidents)}
@@ -223,6 +361,7 @@ export default function IncidentsPage() {
           >
             <Download size={16} /> Export CSV
           </button>
+
           <button
             className="btn btn-primary"
             onClick={() => navigate('/incidents/new')}
@@ -234,7 +373,7 @@ export default function IncidentsPage() {
         </div>
       </div>
 
-      {/* Workspace Sub-Header Tabs */}
+      {/* Workspace Tabs */}
       <div
         className="workspace-tabs"
         style={{
@@ -243,14 +382,14 @@ export default function IncidentsPage() {
           borderBottom: '1px solid var(--color-border)',
           marginBottom: 'var(--space-5)',
           paddingBottom: '2px',
-          overflowX: 'auto'
+          overflowX: 'auto',
         }}
       >
         {[
           { id: 'ALL', label: 'All Incidents' },
           { id: 'ASSIGNED_TO_ME', label: 'Assigned to Me' },
           { id: 'REPORTED_BY_ME', label: 'Reported by Me' },
-          { id: 'RESOLVED', label: 'Resolved / Closed' }
+          { id: 'RESOLVED', label: 'Resolved / Closed' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -259,12 +398,16 @@ export default function IncidentsPage() {
               padding: '10px 16px',
               background: 'none',
               border: 'none',
-              borderBottom: workspaceTab === tab.id ? '2px solid #3b82f6' : '2px solid transparent',
-              color: workspaceTab === tab.id ? '#60a5fa' : '#94a3b8',
+              borderBottom:
+                workspaceTab === tab.id
+                  ? '2px solid #3b82f6'
+                  : '2px solid transparent',
+              color:
+                workspaceTab === tab.id ? '#60a5fa' : '#94a3b8',
               fontWeight: workspaceTab === tab.id ? 700 : 500,
               fontSize: '14px',
               cursor: 'pointer',
-              whiteSpace: 'nowrap'
+              whiteSpace: 'nowrap',
             }}
           >
             {tab.label}
@@ -272,32 +415,73 @@ export default function IncidentsPage() {
         ))}
       </div>
 
-      {/* Starred Saved Search Presets */}
-      <div className="saved-presets" style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: 'var(--space-5)', overflowX: 'auto' }}>
-        <span style={{ fontSize: '12px', color: '#64748b', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-          <Star size={14} style={{ color: '#eab308' }} /> Saved Presets:
+      {/* Saved Search Presets */}
+      <div
+        className="saved-presets"
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: '8px',
+          marginBottom: 'var(--space-5)',
+          overflowX: 'auto',
+        }}
+      >
+        <span
+          style={{
+            fontSize: '12px',
+            color: '#64748b',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            gap: '4px',
+          }}
+        >
+          <Star size={14} style={{ color: '#eab308' }} />
+          Saved Presets:
         </span>
+
         <button
           className="btn btn-secondary btn-sm"
           onClick={() => handleApplyPreset('P1_CRITICAL')}
-          style={{ fontSize: '11px', padding: '4px 10px', background: 'rgba(239, 68, 68, 0.1)', color: '#ef4444', border: '1px solid rgba(239, 68, 68, 0.3)' }}
+          style={{
+            fontSize: '11px',
+            padding: '4px 10px',
+            background: 'rgba(239, 68, 68, 0.1)',
+            color: '#ef4444',
+            border: '1px solid rgba(239, 68, 68, 0.3)',
+          }}
         >
           ★ P1 Critical Incidents
         </button>
+
         <button
           className="btn btn-secondary btn-sm"
           onClick={() => handleApplyPreset('ASSIGNED_ME')}
-          style={{ fontSize: '11px', padding: '4px 10px', background: 'rgba(99, 102, 241, 0.1)', color: '#818cf8', border: '1px solid rgba(99, 102, 241, 0.3)' }}
+          style={{
+            fontSize: '11px',
+            padding: '4px 10px',
+            background: 'rgba(99, 102, 241, 0.1)',
+            color: '#818cf8',
+            border: '1px solid rgba(99, 102, 241, 0.3)',
+          }}
         >
           ★ Assigned To Me
         </button>
+
         <button
           className="btn btn-secondary btn-sm"
           onClick={() => handleApplyPreset('HIGH_RISK')}
-          style={{ fontSize: '11px', padding: '4px 10px', background: 'rgba(249, 115, 22, 0.1)', color: '#f97316', border: '1px solid rgba(249, 115, 22, 0.3)' }}
+          style={{
+            fontSize: '11px',
+            padding: '4px 10px',
+            background: 'rgba(249, 115, 22, 0.1)',
+            color: '#f97316',
+            border: '1px solid rgba(249, 115, 22, 0.3)',
+          }}
         >
           ★ High Risk (&ge;70)
         </button>
+
         <button
           className="btn btn-secondary btn-sm"
           onClick={() => handleApplyPreset('TODAY')}
@@ -307,18 +491,39 @@ export default function IncidentsPage() {
         </button>
       </div>
 
-      {/* Search & Syntax support */}
+      {/* Search */}
       <div style={{ marginBottom: 'var(--space-5)' }}>
-        <SearchBar onSearch={handleSearch} placeholder="Search by text or syntax (e.g. severity:critical status:open category:threat)..." />
+        <SearchBar
+          onSearch={handleSearch}
+          placeholder="Search by text or syntax (e.g. severity:critical status:open category:threat)..."
+        />
       </div>
 
       {/* Filter Toolbar */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: 'var(--space-6)' }}>
+      <div
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          gap: '8px',
+          marginBottom: 'var(--space-6)',
+        }}
+      >
+        {/* Priority Filter */}
         <div className="filter-bar">
-          <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: '70px' }}>
+          <span
+            style={{
+              fontSize: 'var(--font-size-xs)',
+              color: 'var(--color-text-muted)',
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+              minWidth: '70px',
+            }}
+          >
             Priority:
           </span>
-          {PRIORITY_FILTERS.map(f => (
+
+          {PRIORITY_FILTERS.map((f) => (
             <button
               key={f}
               className={`filter-chip ${priorityFilter === f ? 'active' : ''}`}
@@ -329,11 +534,22 @@ export default function IncidentsPage() {
           ))}
         </div>
 
+        {/* Severity Filter */}
         <div className="filter-bar">
-          <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: '70px' }}>
+          <span
+            style={{
+              fontSize: 'var(--font-size-xs)',
+              color: 'var(--color-text-muted)',
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+              minWidth: '70px',
+            }}
+          >
             Severity:
           </span>
-          {SEVERITY_FILTERS.map(f => (
+
+          {SEVERITY_FILTERS.map((f) => (
             <button
               key={f}
               className={`filter-chip ${severityFilter === f ? 'active' : ''}`}
@@ -344,11 +560,22 @@ export default function IncidentsPage() {
           ))}
         </div>
 
+        {/* Status Filter */}
         <div className="filter-bar">
-          <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: '70px' }}>
+          <span
+            style={{
+              fontSize: 'var(--font-size-xs)',
+              color: 'var(--color-text-muted)',
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+              minWidth: '70px',
+            }}
+          >
             Status:
           </span>
-          {STATUS_FILTERS.map(f => (
+
+          {STATUS_FILTERS.map((f) => (
             <button
               key={f}
               className={`filter-chip ${statusFilter === f ? 'active' : ''}`}
@@ -359,11 +586,22 @@ export default function IncidentsPage() {
           ))}
         </div>
 
+        {/* Category Filter */}
         <div className="filter-bar">
-          <span style={{ fontSize: 'var(--font-size-xs)', color: 'var(--color-text-muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', minWidth: '70px' }}>
+          <span
+            style={{
+              fontSize: 'var(--font-size-xs)',
+              color: 'var(--color-text-muted)',
+              fontWeight: 600,
+              textTransform: 'uppercase',
+              letterSpacing: '0.05em',
+              minWidth: '70px',
+            }}
+          >
             Category:
           </span>
-          {CATEGORY_FILTERS.map(f => (
+
+          {categoryFilters.map((f) => (
             <button
               key={f}
               className={`filter-chip ${categoryFilter === f ? 'active' : ''}`}
@@ -385,7 +623,10 @@ export default function IncidentsPage() {
           }}
         >
           {incidents.map((incident) => (
-            <IncidentCard key={incident.id} incident={incident} />
+            <IncidentCard
+              key={incident.id}
+              incident={incident}
+            />
           ))}
         </div>
       ) : (
@@ -393,16 +634,23 @@ export default function IncidentsPage() {
           <div className="empty-state-icon">
             <AlertTriangle size={48} />
           </div>
+
           <h3>No incidents found</h3>
+
           <p>
-            {searchQuery || severityFilter !== 'ALL' || statusFilter !== 'ALL' || priorityFilter !== 'ALL' || categoryFilter !== 'ALL' || workspaceTab !== 'ALL'
+            {searchQuery ||
+            severityFilter !== 'ALL' ||
+            statusFilter !== 'ALL' ||
+            priorityFilter !== 'ALL' ||
+            categoryFilter !== 'ALL' ||
+            workspaceTab !== 'ALL'
               ? 'Try adjusting your filters or search query.'
               : 'No incidents match your current view. Click "Report Incident" to log one.'}
           </p>
         </div>
       )}
 
-      {/* Pagination Controls */}
+      {/* Pagination */}
       {totalPages > 1 && (
         <div
           className="pagination-controls"
@@ -424,6 +672,7 @@ export default function IncidentsPage() {
           >
             &larr; Previous
           </button>
+
           <span
             style={{
               fontSize: 'var(--font-size-sm)',
@@ -431,12 +680,21 @@ export default function IncidentsPage() {
               fontWeight: 500,
             }}
           >
-            Page <strong style={{ color: 'var(--color-text-primary)' }}>{page + 1}</strong> of{' '}
-            <strong style={{ color: 'var(--color-text-primary)' }}>{totalPages}</strong>
+            Page{' '}
+            <strong style={{ color: 'var(--color-text-primary)' }}>
+              {page + 1}
+            </strong>{' '}
+            of{' '}
+            <strong style={{ color: 'var(--color-text-primary)' }}>
+              {totalPages}
+            </strong>
           </span>
+
           <button
             className="btn btn-secondary btn-sm"
-            onClick={() => setPage((prev) => Math.min(prev + 1, totalPages - 1))}
+            onClick={() =>
+              setPage((prev) => Math.min(prev + 1, totalPages - 1))
+            }
             disabled={page >= totalPages - 1 || fetching}
             id="pagination-next-btn"
           >

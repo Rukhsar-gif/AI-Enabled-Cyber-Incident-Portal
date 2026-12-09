@@ -1,6 +1,14 @@
-import { useEffect, useState } from 'react';
+
+import { useEffect, useState, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
-import { incidentsAPI, commentsAPI, attachmentsAPI, auditLogsAPI, API_BASE_URL } from '../api/client';
+import {
+  incidentsAPI,
+  commentsAPI,
+  attachmentsAPI,
+  auditLogsAPI,
+  analysisAPI,
+  API_BASE_URL
+} from '../api/client';
 import { useAuth } from '../context/AuthContext';
 import SeverityBadge from '../components/SeverityBadge';
 import StatusBadge from '../components/StatusBadge';
@@ -27,22 +35,23 @@ import {
   CheckSquare,
   Square,
   Download,
-  Share2
+  Share2,
+  ShieldAlert,
+  CheckCircle2
 } from 'lucide-react';
 import CopyButton from '../components/CopyButton';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { subscribeToIncidentUpdates } from '../utils/incidentCollaboration';
 
-
 export default function IncidentDetailPage() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { isAdmin, token } = useAuth();
+  const { isAdmin, isUser, token } = useAuth();
+
   const [incident, setIncident] = useState(null);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState('overview');
 
-  // Interactive Tab Data
   const [comments, setComments] = useState([]);
   const [newComment, setNewComment] = useState('');
   const [submittingComment, setSubmittingComment] = useState(false);
@@ -53,98 +62,227 @@ export default function IncidentDetailPage() {
   const [auditLogs, setAuditLogs] = useState([]);
   const [relatedIncidents, setRelatedIncidents] = useState([]);
 
-  // Assignment & Status updating
   const [assignedAnalyst, setAssignedAnalyst] = useState('');
   const [updatingAnalyst, setUpdatingAnalyst] = useState(false);
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  // AI Summary State
+  // AI assessment state
   const [generatingAi, setGeneratingAi] = useState(false);
   const [aiSummaryText, setAiSummaryText] = useState('');
+  const [aiAnalysis, setAiAnalysis] = useState(null);
+  const [aiReviewed, setAiReviewed] = useState(false);
+  const [reviewingAi, setReviewingAi] = useState(false);
+  const [aiError, setAiError] = useState('');
 
-
-
-  const fetchComments = async () => {
+  // Fetch comments
+  const fetchComments = useCallback(async () => {
     try {
       const res = await commentsAPI.getByIncident(id);
       setComments(res.data || []);
     } catch (err) {
       console.error('Failed to fetch comments:', err);
     }
-  };
+  }, [id]);
 
-  const fetchAttachments = async () => {
+  // Fetch evidence attachments
+  const fetchAttachments = useCallback(async () => {
     try {
       const res = await attachmentsAPI.getByIncident(id);
       setAttachments(res.data || []);
     } catch (err) {
       console.error('Failed to fetch attachments:', err);
     }
-  };
+  }, [id]);
 
-  const fetchAuditLogs = async () => {
+  // Fetch audit logs
+  const fetchAuditLogs = useCallback(async () => {
     try {
       const res = await auditLogsAPI.getByIncident(id);
       setAuditLogs(res.data || []);
     } catch (err) {
       console.error('Failed to fetch audit logs:', err);
     }
+  }, [id]);
+
+  // Convert saved backend AI assessment fields into frontend format.
+  const getSavedAiAssessment = (data) => {
+    if (!data?.aiPredictedCategory) {
+      return null;
+    }
+
+    return {
+      predictedCategory: data.aiPredictedCategory,
+      confidenceScore: data.aiConfidenceScore,
+      predictedSeverity: data.aiPredictedSeverity,
+      suggestedRiskScore: data.aiSuggestedRiskScore,
+      suggestedPriority: data.aiSuggestedPriority,
+      matchedIndicators: data.aiMatchedIndicators || [],
+      recommendations: data.aiRecommendations || [],
+      categoryProbabilities: data.aiCategoryProbabilities || {},
+      explanation: data.aiSummary || ''
+    };
   };
 
+  // Load incident and related information.
   useEffect(() => {
     let isMounted = true;
+
     const loadAllData = async () => {
       try {
-        const [incRes, comRes, attRes, logRes, relRes] = await Promise.allSettled([
+        const [
+          incRes,
+          comRes,
+          attRes,
+          logRes,
+          relRes
+        ] = await Promise.allSettled([
           incidentsAPI.getById(id),
           commentsAPI.getByIncident(id),
           attachmentsAPI.getByIncident(id),
           auditLogsAPI.getByIncident(id),
-          incidentsAPI.getRelated(id),
+          incidentsAPI.getRelated(id)
         ]);
 
-        if (isMounted && incRes.status === 'fulfilled') {
-          setIncident(incRes.value.data);
-          setAssignedAnalyst(incRes.value.data.assignedTo || '');
-          if (incRes.value.data.aiSummary) {
-            setAiSummaryText(incRes.value.data.aiSummary);
+        if (incRes.status === 'fulfilled') {
+          const incData = incRes.value.data;
+
+          if (isMounted) {
+            setIncident(incData);
+            setAssignedAnalyst(incData.assignedTo || '');
+            setAiReviewed(Boolean(incData.aiReviewed));
+
+            const savedAssessment = getSavedAiAssessment(incData);
+
+            if (savedAssessment) {
+              setAiAnalysis(savedAssessment);
+              setAiSummaryText(
+                incData.aiSummary ||
+                savedAssessment.explanation ||
+                ''
+              );
+            } else {
+              setAiAnalysis(null);
+              setAiSummaryText('');
+            }
           }
-        } else if (incRes.status === 'rejected') {
+
+          // Generate temporary analysis only if no saved assessment exists.
+          if (!incData.aiPredictedCategory && isMounted) {
+            try {
+              const analysisRes = await analysisAPI.analyze({
+                title: incData.title,
+                text: incData.description,
+                currentCategory: incData.category,
+                currentSeverity: incData.severity,
+                affectedAsset: incData.affectedAsset
+              });
+
+              if (isMounted && analysisRes.data) {
+                setAiAnalysis(analysisRes.data);
+                setAiSummaryText(
+                  analysisRes.data.explanation || ''
+                );
+              }
+            } catch (err) {
+              console.warn(
+                'Initial AI analysis unavailable:',
+                err
+              );
+            }
+          }
+        } else {
           navigate('/incidents');
+          return;
         }
 
-        if (isMounted && comRes.status === 'fulfilled') setComments(comRes.value.data || []);
-        if (isMounted && attRes.status === 'fulfilled') setAttachments(attRes.value.data || []);
-        if (isMounted && logRes.status === 'fulfilled') setAuditLogs(logRes.value.data || []);
-        if (isMounted && relRes.status === 'fulfilled') setRelatedIncidents(relRes.value.data || []);
+        if (isMounted && comRes.status === 'fulfilled') {
+          setComments(comRes.value.data || []);
+        }
+
+        if (isMounted && attRes.status === 'fulfilled') {
+          setAttachments(attRes.value.data || []);
+        }
+
+        if (isMounted && logRes.status === 'fulfilled') {
+          setAuditLogs(logRes.value.data || []);
+        }
+
+        if (isMounted && relRes.status === 'fulfilled') {
+          setRelatedIncidents(relRes.value.data || []);
+        }
       } catch (err) {
-        console.error('Failed to load incident detail data:', err);
+        console.error(
+          'Failed to load incident detail data:',
+          err
+        );
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMounted) {
+          setLoading(false);
+        }
       }
     };
 
     loadAllData();
+
     return () => {
       isMounted = false;
     };
   }, [id, navigate]);
 
-  useEffect(() => subscribeToIncidentUpdates(token, (event) => {
-    if (event.eventType !== 'INCIDENT_STATUS_CHANGED' || event.incidentId !== id) return;
-    setIncident((current) => current
-      ? { ...current, status: event.status, updatedAt: event.occurredAt }
-      : current
-    );
-  }), [id, token]);
+  // Live collaboration updates for this incident.
+  useEffect(() => {
+    if (!token || !id) {
+      return undefined;
+    }
 
+    const unsubscribe = subscribeToIncidentUpdates(
+      token,
+      [id],
+      (event) => {
+        if (String(event.incidentId) !== String(id)) {
+          return;
+        }
+
+        if (event.eventType === 'STATUS_CHANGED') {
+          setIncident((current) =>
+            current
+              ? {
+                  ...current,
+                  status: event.status,
+                  updatedAt: event.occurredAt || current.updatedAt
+                }
+              : current
+          );
+        }
+
+        if (event.eventType === 'COMMENT_ADDED') {
+          fetchComments();
+          fetchAuditLogs();
+        }
+      }
+    );
+
+    return () => {
+      if (typeof unsubscribe === 'function') {
+        unsubscribe();
+      }
+    };
+  }, [id, token, fetchComments, fetchAuditLogs]);
+
+  // Update incident status.
   const handleStatusUpdate = async (newStatus) => {
+    if (isUser()) return; // read-only for regular users
+    if (!newStatus || updatingStatus) {
+      return;
+    }
+
     setUpdatingStatus(true);
+
     try {
       const res = await incidentsAPI.updateStatus(id, newStatus);
       setIncident(res.data);
-      fetchAuditLogs();
+      await fetchAuditLogs();
     } catch (err) {
       console.error('Failed to update status:', err);
     } finally {
@@ -152,13 +290,24 @@ export default function IncidentDetailPage() {
     }
   };
 
+  // Assign analyst.
   const handleAssignAnalyst = async () => {
-    if (!assignedAnalyst.trim()) return;
+    if (isUser()) return; // read-only for regular users
+    if (!assignedAnalyst.trim() || updatingAnalyst) {
+      return;
+    }
+
     setUpdatingAnalyst(true);
+
     try {
-      const res = await incidentsAPI.assignAnalyst(id, assignedAnalyst, assignedAnalyst);
+      const res = await incidentsAPI.assignAnalyst(
+        id,
+        assignedAnalyst.trim(),
+        assignedAnalyst.trim()
+      );
+
       setIncident(res.data);
-      fetchAuditLogs();
+      await fetchAuditLogs();
     } catch (err) {
       console.error('Failed to assign analyst:', err);
     } finally {
@@ -166,25 +315,37 @@ export default function IncidentDetailPage() {
     }
   };
 
+  // Toggle investigation checklist item.
   const handleToggleChecklist = async (itemId) => {
+    if (isUser()) return; // read-only for regular users
     try {
       const res = await incidentsAPI.toggleChecklist(id, itemId);
       setIncident(res.data);
-      fetchAuditLogs();
+      await fetchAuditLogs();
     } catch (err) {
       console.error('Failed to toggle checklist:', err);
     }
   };
 
+  // Add investigation comment.
   const handleAddComment = async (e) => {
+    if (isUser()) return; // read-only for regular users
     e.preventDefault();
-    if (!newComment.trim()) return;
+
+    if (!newComment.trim() || submittingComment) {
+      return;
+    }
+
     setSubmittingComment(true);
+
     try {
-      await commentsAPI.add(id, newComment);
+      await commentsAPI.add(id, newComment.trim());
       setNewComment('');
-      fetchComments();
-      fetchAuditLogs();
+
+      await Promise.all([
+        fetchComments(),
+        fetchAuditLogs()
+      ]);
     } catch (err) {
       console.error('Failed to add comment:', err);
     } finally {
@@ -192,37 +353,186 @@ export default function IncidentDetailPage() {
     }
   };
 
+  // Upload evidence file.
   const handleFileUpload = async (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
+    const file = e.target.files?.[0];
+
+    if (!file) {
+      return;
+    }
+
     setUploadingFile(true);
+
     const formData = new FormData();
     formData.append('file', file);
+
     try {
       await attachmentsAPI.upload(id, formData);
-      fetchAttachments();
-      fetchAuditLogs();
+
+      await Promise.all([
+        fetchAttachments(),
+        fetchAuditLogs()
+      ]);
     } catch (err) {
       console.error('Failed to upload file:', err);
     } finally {
       setUploadingFile(false);
+      e.target.value = '';
     }
   };
 
-  const handleGenerateAiSummary = () => {
-    setGeneratingAi(true);
-    setTimeout(() => {
-      const summary = `AI Executive Analysis: Incident "${incident.title}" (Severity: ${incident.severity}) involves reported ${incident.category ? incident.category.replace(/_/g, ' ') : 'threat activity'} at location "${incident.location || 'Unspecified'}". Current Risk Score stands at ${incident.riskScore}/100. Immediate containment and network isolation recommended for mitigation.`;
-      setAiSummaryText(summary);
-      setGeneratingAi(false);
-    }, 1200);
-  };
-
-  const handleDelete = async () => {
-    if (!window.confirm('Are you sure you want to delete this incident? This action cannot be undone.')) {
+  // Generate and persist the complete AI assessment.
+  const handleGenerateAiSummary = async () => {
+    if (!incident || generatingAi) {
       return;
     }
+
+    // The AI panel is inside the Overview tab.
+    // Switch tabs so the generated result is visible.
+    setActiveTab('overview');
+
+    setGeneratingAi(true);
+    setAiError('');
+
+    try {
+      // Step 1: Generate AI analysis.
+      const analysisRes = await analysisAPI.analyze({
+        title: incident.title,
+        text: incident.description,
+        currentCategory: incident.category,
+        currentSeverity: incident.severity,
+        affectedAsset: incident.affectedAsset
+      });
+
+      const data = analysisRes.data;
+
+      if (!data) {
+        throw new Error(
+          'AI analysis returned an empty response.'
+        );
+      }
+
+      // Step 2: Display the generated result.
+      setAiAnalysis(data);
+      setAiSummaryText(data.explanation || '');
+      setAiReviewed(false);
+
+      // Step 3: Save the complete assessment in the backend.
+      const saveRes = await incidentsAPI.saveAiAssessment(
+        incident.id,
+        data
+      );
+
+      if (!saveRes.data) {
+        throw new Error(
+          'The assessment was generated, but the server returned no saved incident data.'
+        );
+      }
+
+      // Step 4: Update incident using the saved backend response.
+      const savedIncident = saveRes.data;
+
+      setIncident(savedIncident);
+
+      // Step 5: Prefer the assessment returned by the backend.
+      const savedAssessment = getSavedAiAssessment(
+        savedIncident
+      );
+
+      if (savedAssessment) {
+        setAiAnalysis(savedAssessment);
+      }
+
+      setAiSummaryText(
+        savedIncident.aiSummary ||
+        data.explanation ||
+        'AI assessment generated successfully.'
+      );
+
+      setAiReviewed(Boolean(savedIncident.aiReviewed));
+
+      // Step 6: Refresh audit history.
+      await fetchAuditLogs();
+    } catch (err) {
+      console.error(
+        'Failed to generate or save AI assessment:',
+        err
+      );
+
+      const message =
+        err.response?.data?.message ||
+        err.response?.data?.error ||
+        err.message ||
+        'Unable to generate or save the AI assessment.';
+
+      setAiError(message);
+    } finally {
+      setGeneratingAi(false);
+    }
+  };
+
+  // Persist analyst review of the AI assessment.
+  const handleReviewAiAssessment = async () => {
+    if (!incident || reviewingAi || aiReviewed) {
+      return;
+    }
+
+    if (!incident.aiPredictedCategory) {
+      setAiError(
+        'Please generate and save the AI assessment before reviewing it.'
+      );
+      return;
+    }
+
+    setReviewingAi(true);
+    setAiError('');
+
+    try {
+      const res = await incidentsAPI.reviewAiAssessment(
+        incident.id
+      );
+
+      if (!res.data) {
+        throw new Error(
+          'The server did not return the reviewed incident.'
+        );
+      }
+
+      // Use the saved backend response as the source of truth.
+      setIncident(res.data);
+      setAiReviewed(Boolean(res.data.aiReviewed));
+
+      await fetchAuditLogs();
+    } catch (err) {
+      console.error(
+        'Failed to verify AI assessment:',
+        err
+      );
+
+      const message =
+        err.response?.data?.message ||
+        err.response?.data?.error ||
+        err.message ||
+        'Unable to verify the AI assessment.';
+
+      setAiError(message);
+    } finally {
+      setReviewingAi(false);
+    }
+  };
+
+  // Delete incident.
+  const handleDelete = async () => {
+    const confirmed = window.confirm(
+      'Are you sure you want to delete this incident? This action cannot be undone.'
+    );
+
+    if (!confirmed || deleting) {
+      return;
+    }
+
     setDeleting(true);
+
     try {
       await incidentsAPI.delete(id);
       navigate('/incidents');
@@ -233,18 +543,38 @@ export default function IncidentDetailPage() {
     }
   };
 
+  // Format date.
   const formatDate = (dateStr) => {
-    if (!dateStr) return 'N/A';
-    return new Date(dateStr).toLocaleString('en-US', {
+    if (!dateStr) {
+      return 'N/A';
+    }
+
+    const date = new Date(dateStr);
+
+    if (Number.isNaN(date.getTime())) {
+      return 'N/A';
+    }
+
+    return date.toLocaleString('en-US', {
       month: 'short',
       day: 'numeric',
+      year: 'numeric',
       hour: '2-digit',
-      minute: '2-digit',
+      minute: '2-digit'
     });
   };
 
-  const statusSteps = ['OPEN', 'INVESTIGATING', 'WAITING_EVIDENCE', 'RESOLVED', 'CLOSED'];
-  const currentStatusIndex = statusSteps.indexOf(incident?.status || 'OPEN');
+  const statusSteps = [
+    'OPEN',
+    'INVESTIGATING',
+    'WAITING_EVIDENCE',
+    'RESOLVED',
+    'CLOSED'
+  ];
+
+  const currentStatusIndex = statusSteps.indexOf(
+    incident?.status || 'OPEN'
+  );
 
   if (loading) {
     return (
@@ -256,12 +586,30 @@ export default function IncidentDetailPage() {
     );
   }
 
-  if (!incident) return null;
+  if (!incident) {
+    return null;
+  }
+
+  // Show the AI panel while generating, after an error,
+  // or when an assessment/explanation is available.
+  const showAiPanel = Boolean(
+    generatingAi ||
+    aiError ||
+    aiSummaryText ||
+    aiAnalysis
+  );
 
   return (
     <div className="page-container">
-      {/* Back button & Action bar */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 'var(--space-4)' }}>
+      {/* Back button and action bar */}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'space-between',
+          alignItems: 'center',
+          marginBottom: 'var(--space-4)'
+        }}
+      >
         <button
           className="btn btn-ghost"
           onClick={() => navigate('/incidents')}
@@ -271,9 +619,14 @@ export default function IncidentDetailPage() {
         </button>
 
         <div style={{ display: 'flex', gap: '8px' }}>
-          <button className="btn btn-secondary btn-sm" onClick={() => exportIncidentPDF(incident)}>
-            <Download size={14} /> PDF Report
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={() => exportIncidentPDF(incident)}
+          >
+            <Download size={14} />
+            PDF Report
           </button>
+
           <button
             className="btn btn-secondary btn-sm"
             onClick={async () => {
@@ -281,19 +634,43 @@ export default function IncidentDetailPage() {
               alert('Incident link copied to clipboard!');
             }}
           >
-            <Share2 size={14} /> Share Link
+            <Share2 size={14} />
+            Share Link
           </button>
         </div>
       </div>
 
-      {/* Header Info */}
-      <div className="card" style={{ marginBottom: 'var(--space-6)', padding: 'var(--space-6)' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
+      {/* Incident header */}
+      <div
+        className="card"
+        style={{
+          marginBottom: 'var(--space-6)',
+          padding: 'var(--space-6)'
+        }}
+      >
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'flex-start',
+            flexWrap: 'wrap',
+            gap: '16px'
+          }}
+        >
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '8px',
+                marginBottom: '8px',
+                flexWrap: 'wrap'
+              }}
+            >
               <PriorityBadge priority={incident.priority || 'P3'} />
               <SeverityBadge severity={incident.severity} />
               <StatusBadge status={incident.status} />
+
               <CopyButton
                 text={incident.id || id}
                 ariaLabel="Copy Incident ID"
@@ -301,46 +678,122 @@ export default function IncidentDetailPage() {
                 style={{
                   padding: '2px 8px',
                   fontSize: '12px',
-                  borderRadius: '6px',
+                  borderRadius: '6px'
                 }}
               >
                 {({ copied }) => (
                   <>
                     <span>{incident.id || id}</span>
-                    <span style={{ fontSize: '10px', color: copied ? '#10b981' : '#64748b' }}>
+                    <span
+                      style={{
+                        fontSize: '10px',
+                        color: copied ? '#10b981' : '#64748b'
+                      }}
+                    >
                       {copied ? 'Copied!' : 'Copy'}
                     </span>
                   </>
                 )}
               </CopyButton>
             </div>
-            <h1 style={{ fontSize: '1.75rem', fontWeight: 700, color: 'var(--color-text-primary)', margin: '4px 0' }}>
+
+            <h1
+              style={{
+                fontSize: '1.75rem',
+                fontWeight: 700,
+                color: 'var(--color-text-primary)',
+                margin: '4px 0'
+              }}
+            >
               {incident.title}
             </h1>
-            <div style={{ display: 'flex', gap: '16px', marginTop: '8px', color: '#94a3b8', fontSize: '0.875rem' }}>
-              <span>Location: <strong>{incident.location || 'Not specified'}</strong></span>
-              <span>Reported by: <strong>{incident.reportedBy || 'Unknown'}</strong></span>
-              <span>Department: <strong>{incident.department || 'SOC Team'}</strong></span>
-              <span>Assigned Analyst: <strong>{incident.assignedToName || incident.assignedTo || 'Unassigned'}</strong></span>
+
+            <div
+              style={{
+                display: 'flex',
+                gap: '16px',
+                marginTop: '8px',
+                color: '#94a3b8',
+                fontSize: '0.875rem',
+                flexWrap: 'wrap'
+              }}
+            >
+              <span>
+                Location:{' '}
+                <strong>
+                  {incident.location || 'Not specified'}
+                </strong>
+              </span>
+
+              <span>
+                Reported by:{' '}
+                <strong>
+                  {incident.reportedBy || 'Unknown'}
+                </strong>
+              </span>
+
+              <span>
+                Department:{' '}
+                <strong>
+                  {incident.department || 'SOC Team'}
+                </strong>
+              </span>
+
+              <span>
+                Assigned Analyst:{' '}
+                <strong>
+                  {incident.assignedToName ||
+                    incident.assignedTo ||
+                    'Unassigned'}
+                </strong>
+              </span>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '8px' }}>
-            <button className="btn btn-secondary btn-sm" onClick={handleGenerateAiSummary} disabled={generatingAi}>
-              <Bot size={16} /> {generatingAi ? 'Generating AI Summary...' : 'AI Summary'}
-            </button>
-          </div>
+          <button
+            className="btn btn-secondary btn-sm"
+            onClick={handleGenerateAiSummary}
+            disabled={generatingAi}
+          >
+            <Bot size={16} />
+            {generatingAi
+              ? 'Generating AI Summary...'
+              : 'AI Summary'}
+          </button>
         </div>
 
-        {/* Status Progress Stepper */}
-        <div style={{ marginTop: '24px', paddingTop: '20px', borderTop: '1px solid var(--color-border)' }}>
-          <div style={{ fontSize: '12px', fontWeight: 600, color: '#94a3b8', textTransform: 'uppercase', marginBottom: '12px' }}>
+        {/* Investigation lifecycle */}
+        <div
+          style={{
+            marginTop: '24px',
+            paddingTop: '20px',
+            borderTop: '1px solid var(--color-border)'
+          }}
+        >
+          <div
+            style={{
+              fontSize: '12px',
+              fontWeight: 600,
+              color: '#94a3b8',
+              textTransform: 'uppercase',
+              marginBottom: '12px'
+            }}
+          >
             Investigation Lifecycle Progress
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'relative' }}>
+
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              position: 'relative'
+            }}
+          >
             {statusSteps.map((st, idx) => {
               const isPassed = idx <= currentStatusIndex;
               const isCurrent = idx === currentStatusIndex;
+
               return (
                 <div
                   key={st}
@@ -358,26 +811,42 @@ export default function IncidentDetailPage() {
                       width: '28px',
                       height: '28px',
                       borderRadius: '50%',
-                      backgroundColor: isPassed ? '#3b82f6' : '#1e293b',
-                      color: isPassed ? '#ffffff' : '#64748b',
+                      backgroundColor: isPassed
+                        ? '#3b82f6'
+                        : '#1e293b',
+                      color: isPassed
+                        ? '#ffffff'
+                        : '#64748b',
                       display: 'flex',
                       alignItems: 'center',
                       justifyContent: 'center',
                       fontSize: '12px',
                       fontWeight: 700,
-                      border: isCurrent ? '3px solid #60a5fa' : '2px solid #334155',
-                      boxShadow: isCurrent ? '0 0 12px rgba(59, 130, 246, 0.5)' : 'none'
+                      border: isCurrent
+                        ? '3px solid #60a5fa'
+                        : '2px solid #334155',
+                      boxShadow: isCurrent
+                        ? '0 0 12px rgba(59, 130, 246, 0.5)'
+                        : 'none'
                     }}
                   >
                     {idx + 1}
                   </div>
-                  <span style={{ fontSize: '11px', marginTop: '6px', fontWeight: isCurrent ? 700 : 500, color: isPassed ? '#f8fafc' : '#64748b' }}>
-                    {st.replace('_', ' ')}
+
+                  <span
+                    style={{
+                      fontSize: '11px',
+                      marginTop: '6px',
+                      fontWeight: isCurrent ? 700 : 500,
+                      color: isPassed ? '#f8fafc' : '#64748b'
+                    }}
+                  >
+                    {st.replace(/_/g, ' ')}
                   </span>
                 </div>
               );
             })}
-            {/* Background Line */}
+
             <div
               style={{
                 position: 'absolute',
@@ -393,7 +862,7 @@ export default function IncidentDetailPage() {
         </div>
       </div>
 
-      {/* Tabs Header */}
+      {/* Tabs */}
       <div
         style={{
           display: 'flex',
@@ -401,16 +870,34 @@ export default function IncidentDetailPage() {
           borderBottom: '1px solid var(--color-border)',
           marginBottom: 'var(--space-6)',
           paddingBottom: '2px',
+          flexWrap: 'wrap'
         }}
       >
         {[
-          { id: 'overview', label: 'Overview', icon: FileText },
-          { id: 'timeline', label: `Timeline (${auditLogs.length})`, icon: History },
-          { id: 'comments', label: `Comments (${comments.length})`, icon: MessageSquare },
-          { id: 'evidence', label: `Evidence Files (${attachments.length})`, icon: Paperclip },
+          {
+            id: 'overview',
+            label: 'Overview',
+            icon: FileText
+          },
+          {
+            id: 'timeline',
+            label: `Timeline (${auditLogs.length})`,
+            icon: History
+          },
+          {
+            id: 'comments',
+            label: `Comments (${comments.length})`,
+            icon: MessageSquare
+          },
+          {
+            id: 'evidence',
+            label: `Evidence Files (${attachments.length})`,
+            icon: Paperclip
+          }
         ].map((tab) => {
           const Icon = tab.icon;
           const isActive = activeTab === tab.id;
+
           return (
             <button
               key={tab.id}
@@ -422,11 +909,15 @@ export default function IncidentDetailPage() {
                 padding: '10px 16px',
                 border: 'none',
                 background: 'none',
-                borderBottom: isActive ? '2px solid var(--color-primary, #6366f1)' : '2px solid transparent',
-                color: isActive ? 'var(--color-primary, #6366f1)' : 'var(--color-text-muted)',
+                borderBottom: isActive
+                  ? '2px solid var(--color-primary, #6366f1)'
+                  : '2px solid transparent',
+                color: isActive
+                  ? 'var(--color-primary, #6366f1)'
+                  : 'var(--color-text-muted)',
                 fontWeight: isActive ? 600 : 500,
                 cursor: 'pointer',
-                fontSize: '0.9rem',
+                fontSize: '0.9rem'
               }}
             >
               <Icon size={16} />
@@ -436,76 +927,482 @@ export default function IncidentDetailPage() {
         })}
       </div>
 
-      {/* Main Grid View */}
+      {/* Main content and sidebar */}
       <div className="detail-grid">
-        {/* Main Tab Content */}
         <div className="detail-main">
-          {/* TAB 1: OVERVIEW */}
+          {/* OVERVIEW TAB */}
           {activeTab === 'overview' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '24px'
+              }}
+            >
               <div className="card">
-                {aiSummaryText && (
+                {/* AI error */}
+                {aiError && (
                   <div
+                    role="alert"
                     style={{
-                      backgroundColor: 'rgba(99, 102, 241, 0.1)',
-                      border: '1px solid rgba(99, 102, 241, 0.3)',
+                      padding: '12px',
+                      marginBottom: '16px',
                       borderRadius: '8px',
-                      padding: '16px',
-                      marginBottom: '24px',
+                      backgroundColor: 'rgba(239, 68, 68, 0.1)',
+                      border: '1px solid rgba(239, 68, 68, 0.3)',
+                      color: '#fca5a5',
+                      fontSize: '0.85rem'
                     }}
                   >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, color: '#818cf8', marginBottom: '6px' }}>
-                      <Bot size={18} /> AI Executive Summary
-                    </div>
-                    <p style={{ margin: 0, fontSize: '0.9rem', color: '#e2e8f0', lineHeight: 1.5 }}>{aiSummaryText}</p>
+                    {aiError}
                   </div>
                 )}
 
+                {/* AI assessment panel */}
+                {showAiPanel && (
+                  <div
+                    style={{
+                      backgroundColor: 'rgba(99, 102, 241, 0.08)',
+                      border: '1px solid rgba(99, 102, 241, 0.28)',
+                      borderRadius: '12px',
+                      padding: '20px',
+                      marginBottom: '24px'
+                    }}
+                  >
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        marginBottom: '12px',
+                        flexWrap: 'wrap',
+                        gap: '8px'
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          fontWeight: 700,
+                          color: '#818cf8',
+                          fontSize: '1rem'
+                        }}
+                      >
+                        <Bot size={20} />
+                        AI Threat Intelligence & Safety Assessment
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          flexWrap: 'wrap'
+                        }}
+                      >
+                        {aiAnalysis?.confidenceScore != null && (
+                          <span
+                            style={{
+                              backgroundColor: 'rgba(16, 185, 129, 0.15)',
+                              color: '#34d399',
+                              border: '1px solid rgba(16, 185, 129, 0.3)',
+                              padding: '2px 10px',
+                              borderRadius: '20px',
+                              fontSize: '0.75rem',
+                              fontWeight: 700
+                            }}
+                          >
+                            {Math.round(
+                              aiAnalysis.confidenceScore * 100
+                            )}
+                            % Confidence
+                          </span>
+                        )}
+
+                        <button
+                          className="btn btn-secondary btn-sm"
+                          onClick={handleReviewAiAssessment}
+                          disabled={
+                            reviewingAi ||
+                            aiReviewed ||
+                            !incident.aiPredictedCategory
+                          }
+                          style={{
+                            fontSize: '0.75rem',
+                            padding: '3px 10px',
+                            color: aiReviewed
+                              ? '#34d399'
+                              : '#94a3b8',
+                            borderColor: aiReviewed
+                              ? 'rgba(16, 185, 129, 0.4)'
+                              : 'var(--color-border)'
+                          }}
+                        >
+                          <CheckCircle2 size={13} />
+
+                          {reviewingAi
+                            ? 'Saving Review...'
+                            : aiReviewed
+                              ? 'AI Classification Verified'
+                              : 'Review AI Classification'}
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Loading message */}
+                    {generatingAi && (
+                      <p
+                        style={{
+                          color: '#93c5fd',
+                          fontSize: '0.85rem',
+                          margin: '0 0 12px'
+                        }}
+                      >
+                        <Bot
+                          size={15}
+                          style={{ verticalAlign: 'middle' }}
+                        />
+                        {' '}
+                        Analyzing incident details and generating
+                        safety recommendations...
+                      </p>
+                    )}
+
+                    {/* AI reviewer details */}
+                    {aiReviewed && (
+                      <div
+                        style={{
+                          padding: '10px 12px',
+                          marginBottom: '14px',
+                          borderRadius: '8px',
+                          backgroundColor: 'rgba(16, 185, 129, 0.08)',
+                          border: '1px solid rgba(16, 185, 129, 0.2)',
+                          color: '#6ee7b7',
+                          fontSize: '0.8rem'
+                        }}
+                      >
+                        <strong>Reviewed by:</strong>{' '}
+                        {incident.aiReviewedBy || 'Authorized analyst'}
+
+                        {incident.aiReviewedAt && (
+                          <>
+                            <br />
+                            <strong>Reviewed at:</strong>{' '}
+                            {formatDate(incident.aiReviewedAt)}
+                          </>
+                        )}
+                      </div>
+                    )}
+
+                    <p
+                      style={{
+                        margin: '0 0 14px',
+                        fontSize: '0.9rem',
+                        color: '#e2e8f0',
+                        lineHeight: 1.6
+                      }}
+                    >
+                      {aiSummaryText ||
+                        (generatingAi
+                          ? 'Generating AI assessment...'
+                          : 'AI assessment generated. No explanation was returned.')}
+                    </p>
+
+                    {/* AI classification metrics */}
+                    {aiAnalysis && (
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns:
+                            'repeat(auto-fit, minmax(130px, 1fr))',
+                          gap: '12px',
+                          marginBottom: '16px'
+                        }}
+                      >
+                        <div className="card">
+                          <div className="detail-field-label">
+                            Predicted Category
+                          </div>
+                          <strong>
+                            {(aiAnalysis.predictedCategory || 'N/A')
+                              .replace(/_/g, ' ')}
+                          </strong>
+                        </div>
+
+                        <div className="card">
+                          <div className="detail-field-label">
+                            AI Severity
+                          </div>
+                          <strong>
+                            {aiAnalysis.predictedSeverity || 'N/A'}
+                          </strong>
+                        </div>
+
+                        <div className="card">
+                          <div className="detail-field-label">
+                            Suggested Risk
+                          </div>
+                          <strong>
+                            {aiAnalysis.suggestedRiskScore ?? 'N/A'}
+                            {aiAnalysis.suggestedRiskScore != null
+                              ? '/100'
+                              : ''}
+                          </strong>
+                        </div>
+
+                        <div className="card">
+                          <div className="detail-field-label">
+                            Suggested Priority
+                          </div>
+                          <strong>
+                            {aiAnalysis.suggestedPriority || 'N/A'}
+                          </strong>
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Matched threat indicators */}
+                    {aiAnalysis?.matchedIndicators?.length > 0 && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          gap: '6px',
+                          alignItems: 'center',
+                          marginBottom: '14px'
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: '0.75rem',
+                            fontWeight: 600,
+                            color: '#94a3b8'
+                          }}
+                        >
+                          Matched Threat Indicators:
+                        </span>
+
+                        {aiAnalysis.matchedIndicators.map(
+                          (ind, idx) => (
+                            <span
+                              key={`${ind}-${idx}`}
+                              style={{
+                                backgroundColor:
+                                  'rgba(59, 130, 246, 0.15)',
+                                color: '#93c5fd',
+                                padding: '2px 8px',
+                                borderRadius: '4px',
+                                fontSize: '0.75rem',
+                                fontFamily: 'monospace',
+                                border:
+                                  '1px solid rgba(59, 130, 246, 0.25)'
+                              }}
+                            >
+                              {ind}
+                            </span>
+                          )
+                        )}
+                      </div>
+                    )}
+
+                    {/* Safety recommendations */}
+                    {aiAnalysis?.recommendations?.length > 0 && (
+                      <div
+                        style={{
+                          borderTop:
+                            '1px solid rgba(99, 102, 241, 0.2)',
+                          paddingTop: '12px',
+                          marginTop: '12px'
+                        }}
+                      >
+                        <div
+                          style={{
+                            fontSize: '0.85rem',
+                            fontWeight: 600,
+                            color: '#38bdf8',
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: '6px',
+                            marginBottom: '8px'
+                          }}
+                        >
+                          <ShieldAlert size={16} />
+                          Defence Safety Recommendations & Containment
+                          Directives:
+                        </div>
+
+                        <ul
+                          style={{
+                            margin: 0,
+                            paddingLeft: '22px',
+                            fontSize: '0.825rem',
+                            color: '#cbd5e1',
+                            lineHeight: 1.6
+                          }}
+                        >
+                          {aiAnalysis.recommendations.map(
+                            (rec, idx) => (
+                              <li
+                                key={idx}
+                                style={{ marginBottom: '4px' }}
+                              >
+                                {rec}
+                              </li>
+                            )
+                          )}
+                        </ul>
+                      </div>
+                    )}
+
+                    <p
+                      style={{
+                        marginTop: '14px',
+                        marginBottom: 0,
+                        fontSize: '0.72rem',
+                        color: '#94a3b8'
+                      }}
+                    >
+                      This is a preliminary rule-based AI assessment.
+                      An authorized analyst should verify the findings
+                      before taking action.
+                    </p>
+                  </div>
+                )}
+
+                {/* Incident description */}
                 <div className="detail-field">
-                  <div className="detail-field-label">Description</div>
-                  <div className="detail-field-value" style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{incident.description}</div>
+                  <div className="detail-field-label">
+                    Description
+                  </div>
+
+                  <div
+                    className="detail-field-value"
+                    style={{
+                      whiteSpace: 'pre-wrap',
+                      lineHeight: 1.6
+                    }}
+                  >
+                    {incident.description}
+                  </div>
                 </div>
 
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 'var(--space-6)', marginTop: '24px' }}>
+                {/* Incident information */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: '1fr 1fr',
+                    gap: 'var(--space-6)',
+                    marginTop: '24px'
+                  }}
+                >
                   <div className="detail-field">
-                    <div className="detail-field-label">Category</div>
+                    <div className="detail-field-label">
+                      Category
+                    </div>
+
                     <div className="detail-field-value">
                       {(incident.category || 'N/A').replace(/_/g, ' ')}
                     </div>
                   </div>
 
                   <div className="detail-field">
-                    <div className="detail-field-label">Location</div>
-                    <div className="detail-field-value" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                      <MapPin size={14} style={{ color: 'var(--color-text-muted)' }} />
+                    <div className="detail-field-label">
+                      Location
+                    </div>
+
+                    <div
+                      className="detail-field-value"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)'
+                      }}
+                    >
+                      <MapPin
+                        size={14}
+                        style={{
+                          color: 'var(--color-text-muted)'
+                        }}
+                      />
                       {incident.location || 'Not specified'}
                     </div>
                   </div>
 
                   <div className="detail-field">
-                    <div className="detail-field-label">Reported By</div>
-                    <div className="detail-field-value" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                      <User size={14} style={{ color: 'var(--color-text-muted)' }} />
+                    <div className="detail-field-label">
+                      Reported By
+                    </div>
+
+                    <div
+                      className="detail-field-value"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)'
+                      }}
+                    >
+                      <User
+                        size={14}
+                        style={{
+                          color: 'var(--color-text-muted)'
+                        }}
+                      />
                       {incident.reportedBy || 'Unknown'}
                     </div>
                   </div>
 
                   <div className="detail-field">
-                    <div className="detail-field-label">Created At</div>
-                    <div className="detail-field-value" style={{ display: 'flex', alignItems: 'center', gap: 'var(--space-2)' }}>
-                      <Clock size={14} style={{ color: 'var(--color-text-muted)' }} />
+                    <div className="detail-field-label">
+                      Created At
+                    </div>
+
+                    <div
+                      className="detail-field-value"
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 'var(--space-2)'
+                      }}
+                    >
+                      <Clock
+                        size={14}
+                        style={{
+                          color: 'var(--color-text-muted)'
+                        }}
+                      />
                       {formatDate(incident.createdAt)}
                     </div>
                   </div>
                 </div>
               </div>
 
-              {/* Investigation Checklist Card */}
+              {/* Investigation checklist */}
               <div className="card">
-                <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <CheckSquare size={18} style={{ color: '#3b82f6' }} /> SOC Investigation Checklist
+                <h3
+                  style={{
+                    fontSize: '1rem',
+                    fontWeight: 600,
+                    marginBottom: '16px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '8px'
+                  }}
+                >
+                  <CheckSquare
+                    size={18}
+                    style={{ color: '#3b82f6' }}
+                  />
+                  SOC Investigation Checklist
                 </h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '10px'
+                  }}
+                >
                   {(incident.checklist || []).map((item) => (
                     <div
                       key={item.id}
@@ -516,23 +1413,57 @@ export default function IncidentDetailPage() {
                         justifyContent: 'space-between',
                         padding: '12px 16px',
                         borderRadius: '8px',
-                        backgroundColor: item.completed ? 'rgba(16, 185, 129, 0.08)' : 'rgba(255,255,255,0.02)',
-                        border: item.completed ? '1px solid rgba(16, 185, 129, 0.2)' : '1px solid var(--color-border)',
+                        backgroundColor: item.completed
+                          ? 'rgba(16, 185, 129, 0.08)'
+                          : 'rgba(255,255,255,0.02)',
+                        border: item.completed
+                          ? '1px solid rgba(16, 185, 129, 0.2)'
+                          : '1px solid var(--color-border)',
                         cursor: 'pointer'
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '12px'
+                        }}
+                      >
                         {item.completed ? (
-                          <CheckSquare size={18} style={{ color: '#10b981' }} />
+                          <CheckSquare
+                            size={18}
+                            style={{ color: '#10b981' }}
+                          />
                         ) : (
-                          <Square size={18} style={{ color: '#64748b' }} />
+                          <Square
+                            size={18}
+                            style={{ color: '#64748b' }}
+                          />
                         )}
-                        <span style={{ fontSize: '14px', textDecoration: item.completed ? 'line-through' : 'none', color: item.completed ? '#94a3b8' : '#f8fafc' }}>
+
+                        <span
+                          style={{
+                            fontSize: '14px',
+                            textDecoration: item.completed
+                              ? 'line-through'
+                              : 'none',
+                            color: item.completed
+                              ? '#94a3b8'
+                              : '#f8fafc'
+                          }}
+                        >
                           {item.title}
                         </span>
                       </div>
+
                       {item.completed && (
-                        <span style={{ fontSize: '11px', color: '#10b981', fontWeight: 600 }}>
+                        <span
+                          style={{
+                            fontSize: '11px',
+                            color: '#10b981',
+                            fontWeight: 600
+                          }}
+                        >
                           Completed by {item.completedBy || 'Analyst'}
                         </span>
                       )}
@@ -541,13 +1472,27 @@ export default function IncidentDetailPage() {
                 </div>
               </div>
 
-              {/* Related Incidents Card */}
+              {/* Related incidents */}
               {relatedIncidents.length > 0 && (
                 <div className="card">
-                  <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '16px' }}>
+                  <h3
+                    style={{
+                      fontSize: '1rem',
+                      fontWeight: 600,
+                      marginBottom: '16px'
+                    }}
+                  >
                     Related Historical Incidents
                   </h3>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: '12px' }}>
+
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns:
+                        'repeat(auto-fill, minmax(220px, 1fr))',
+                      gap: '12px'
+                    }}
+                  >
                     {relatedIncidents.map((rel) => (
                       <Link
                         key={rel.id}
@@ -556,21 +1501,48 @@ export default function IncidentDetailPage() {
                           display: 'block',
                           padding: '12px',
                           borderRadius: '8px',
-                          border: '1px solid var(--color-border)',
-                          backgroundColor: 'rgba(255,255,255,0.02)',
+                          border:
+                            '1px solid var(--color-border)',
+                          backgroundColor:
+                            'rgba(255,255,255,0.02)',
                           textDecoration: 'none',
                           color: 'inherit'
                         }}
                       >
-                        <div style={{ display: 'flex', gap: '6px', marginBottom: '6px' }}>
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: '6px',
+                            marginBottom: '6px'
+                          }}
+                        >
                           <SeverityBadge severity={rel.severity} />
                           <StatusBadge status={rel.status} />
                         </div>
-                        <div style={{ fontSize: '13px', fontWeight: 600, color: '#f8fafc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+
+                        <div
+                          style={{
+                            fontSize: '13px',
+                            fontWeight: 600,
+                            color: '#f8fafc',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap'
+                          }}
+                        >
                           {rel.title}
                         </div>
-                        <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>
-                          {rel.category ? rel.category.replace(/_/g, ' ') : 'Incident'}
+
+                        <div
+                          style={{
+                            fontSize: '11px',
+                            color: '#94a3b8',
+                            marginTop: '4px'
+                          }}
+                        >
+                          {rel.category
+                            ? rel.category.replace(/_/g, ' ')
+                            : 'Incident'}
                         </div>
                       </Link>
                     ))}
@@ -580,16 +1552,39 @@ export default function IncidentDetailPage() {
             </div>
           )}
 
-          {/* TAB 2: TIMELINE */}
+          {/* TIMELINE TAB */}
           {activeTab === 'timeline' && (
             <div className="card">
-              <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '20px' }}>Investigation History</h3>
-              <div style={{ position: 'relative', paddingLeft: '24px', borderLeft: '2px solid var(--color-border)' }}>
+              <h3
+                style={{
+                  fontSize: '1rem',
+                  fontWeight: 600,
+                  marginBottom: '20px'
+                }}
+              >
+                Investigation History
+              </h3>
+
+              <div
+                style={{
+                  position: 'relative',
+                  paddingLeft: '24px',
+                  borderLeft: '2px solid var(--color-border)'
+                }}
+              >
                 {auditLogs.length === 0 ? (
-                  <p style={{ color: '#94a3b8' }}>No timeline events recorded yet.</p>
+                  <p style={{ color: '#94a3b8' }}>
+                    No timeline events recorded yet.
+                  </p>
                 ) : (
                   auditLogs.map((log) => (
-                    <div key={log.id} style={{ marginBottom: '24px', position: 'relative' }}>
+                    <div
+                      key={log.id}
+                      style={{
+                        marginBottom: '24px',
+                        position: 'relative'
+                      }}
+                    >
                       <span
                         style={{
                           position: 'absolute',
@@ -598,15 +1593,36 @@ export default function IncidentDetailPage() {
                           width: '12px',
                           height: '12px',
                           borderRadius: '50%',
-                          backgroundColor: 'var(--color-primary, #6366f1)',
-                          border: '3px solid var(--color-bg-surface, #1e293b)',
+                          backgroundColor:
+                            'var(--color-primary, #6366f1)',
+                          border:
+                            '3px solid var(--color-bg-surface, #1e293b)'
                         }}
                       />
-                      <div style={{ fontSize: '0.85rem', fontWeight: 600, color: '#f8fafc' }}>
+
+                      <div
+                        style={{
+                          fontSize: '0.85rem',
+                          fontWeight: 600,
+                          color: '#f8fafc'
+                        }}
+                      >
                         {log.description}
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8', marginTop: '4px' }}>
-                        By <strong>{log.actorName || log.actorUsername}</strong> • {formatDate(log.timestamp)}
+
+                      <div
+                        style={{
+                          fontSize: '0.75rem',
+                          color: '#94a3b8',
+                          marginTop: '4px'
+                        }}
+                      >
+                        By{' '}
+                        <strong>
+                          {log.actorName || log.actorUsername}
+                        </strong>
+                        {' • '}
+                        {formatDate(log.timestamp)}
                       </div>
                     </div>
                   ))
@@ -615,29 +1631,94 @@ export default function IncidentDetailPage() {
             </div>
           )}
 
-          {/* TAB 3: COMMENTS */}
+          {/* COMMENTS TAB */}
           {activeTab === 'comments' && (
             <div className="card">
-              <h3 style={{ fontSize: '1rem', fontWeight: 600, marginBottom: '20px' }}>Investigation Discussion</h3>
+              <h3
+                style={{
+                  fontSize: '1rem',
+                  fontWeight: 600,
+                  marginBottom: '20px'
+                }}
+              >
+                Investigation Discussion
+              </h3>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
+              <div
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: '16px',
+                  marginBottom: '24px'
+                }}
+              >
                 {comments.length === 0 ? (
-                  <p style={{ color: '#94a3b8' }}>No comments added yet. Start the investigation discussion below.</p>
+                  <p style={{ color: '#94a3b8' }}>
+                    No comments added yet. Start the investigation
+                    discussion below.
+                  </p>
                 ) : (
                   comments.map((c) => (
-                    <div key={c.id} style={{ backgroundColor: 'rgba(255,255,255,0.03)', padding: '16px', borderRadius: '8px', border: '1px solid var(--color-border)' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                        <strong style={{ fontSize: '0.85rem', color: '#6366f1' }}>{c.authorFullName || c.authorUsername}</strong>
-                        <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{formatDate(c.createdAt)}</span>
+                    <div
+                      key={c.id}
+                      style={{
+                        backgroundColor:
+                          'rgba(255,255,255,0.03)',
+                        padding: '16px',
+                        borderRadius: '8px',
+                        border:
+                          '1px solid var(--color-border)'
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          marginBottom: '8px'
+                        }}
+                      >
+                        <strong
+                          style={{
+                            fontSize: '0.85rem',
+                            color: '#6366f1'
+                          }}
+                        >
+                          {c.authorFullName || c.authorUsername}
+                        </strong>
+
+                        <span
+                          style={{
+                            fontSize: '0.75rem',
+                            color: '#64748b'
+                          }}
+                        >
+                          {formatDate(c.createdAt)}
+                        </span>
                       </div>
-                      <p style={{ margin: 0, fontSize: '0.9rem', color: '#cbd5e1', lineHeight: 1.5 }}>{c.content}</p>
+
+                      <p
+                        style={{
+                          margin: 0,
+                          fontSize: '0.9rem',
+                          color: '#cbd5e1',
+                          lineHeight: 1.5
+                        }}
+                      >
+                        {c.content}
+                      </p>
                     </div>
                   ))
                 )}
               </div>
 
-              {/* Add comment box */}
-              <form onSubmit={handleAddComment} style={{ display: 'flex', gap: '12px' }}>
+              {!isUser() && (
+<form
+                onSubmit={handleAddComment}
+                style={{
+                  display: 'flex',
+                  gap: '12px'
+                }}
+              >
                 <input
                   type="text"
                   className="form-control"
@@ -646,46 +1727,139 @@ export default function IncidentDetailPage() {
                   onChange={(e) => setNewComment(e.target.value)}
                   style={{ flex: 1 }}
                 />
-                <button className="btn btn-primary" type="submit" disabled={submittingComment || !newComment.trim()}>
-                  <Send size={16} /> Post
+
+                <button
+                  className="btn btn-primary"
+                  type="submit"
+                  disabled={
+                    submittingComment || !newComment.trim()
+                  }
+                >
+                  <Send size={16} />
+                  Post
                 </button>
               </form>
+)}
             </div>
           )}
 
-          {/* TAB 4: EVIDENCE FILES */}
+          {/* EVIDENCE TAB */}
           {activeTab === 'evidence' && (
             <div className="card">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
-                <h3 style={{ fontSize: '1rem', fontWeight: 600, margin: 0 }}>Evidence Attachments</h3>
-                <label className="btn btn-primary btn-sm" style={{ cursor: 'pointer' }}>
-                  <UploadCloud size={16} /> {uploadingFile ? 'Uploading...' : 'Upload Evidence'}
-                  <input type="file" onChange={handleFileUpload} style={{ display: 'none' }} disabled={uploadingFile} />
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  marginBottom: '20px'
+                }}
+              >
+                <h3
+                  style={{
+                    fontSize: '1rem',
+                    fontWeight: 600,
+                    margin: 0
+                  }}
+                >
+                  Evidence Attachments
+                </h3>
+
+                <label
+                  className="btn btn-primary btn-sm"
+                  style={{ cursor: 'pointer' }}
+                >
+                  <UploadCloud size={16} />
+                  {uploadingFile
+                    ? 'Uploading...'
+                    : 'Upload Evidence'}
+
+                  <input
+                    type="file"
+                    onChange={handleFileUpload}
+                    style={{ display: 'none' }}
+                    disabled={uploadingFile}
+                  />
                 </label>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(200px, 1fr))', gap: '16px' }}>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns:
+                    'repeat(auto-fill, minmax(200px, 1fr))',
+                  gap: '16px'
+                }}
+              >
                 {attachments.length === 0 ? (
-                  <p style={{ color: '#94a3b8', gridColumn: '1/-1' }}>No evidence uploaded yet. Attach logs, screenshots, or reports above.</p>
+                  <p
+                    style={{
+                      color: '#94a3b8',
+                      gridColumn: '1/-1'
+                    }}
+                  >
+                    No evidence uploaded yet. Attach logs,
+                    screenshots, or reports above.
+                  </p>
                 ) : (
                   attachments.map((att) => (
-                    <div key={att.id} style={{ border: '1px solid var(--color-border)', borderRadius: '8px', padding: '12px', backgroundColor: 'rgba(255,255,255,0.02)' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-                        <FileText size={20} style={{ color: '#6366f1' }} />
-                        <div style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: '0.85rem', fontWeight: 600 }}>
+                    <div
+                      key={att.id}
+                      style={{
+                        border:
+                          '1px solid var(--color-border)',
+                        borderRadius: '8px',
+                        padding: '12px',
+                        backgroundColor:
+                          'rgba(255,255,255,0.02)'
+                      }}
+                    >
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          marginBottom: '8px'
+                        }}
+                      >
+                        <FileText
+                          size={20}
+                          style={{ color: '#6366f1' }}
+                        />
+
+                        <div
+                          style={{
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                            fontSize: '0.85rem',
+                            fontWeight: 600
+                          }}
+                        >
                           {att.originalName}
                         </div>
                       </div>
-                      <div style={{ fontSize: '0.75rem', color: '#64748b', marginBottom: '12px' }}>
-                        {(att.fileSize / 1024).toFixed(1)} KB • {att.uploadedBy}
-                      </div>
-                      <a
 
+                      <div
+                        style={{
+                          fontSize: '0.75rem',
+                          color: '#64748b',
+                          marginBottom: '12px'
+                        }}
+                      >
+                        {(att.fileSize / 1024).toFixed(1)} KB
+                        {' • '}
+                        {att.uploadedBy}
+                      </div>
+
+                      <a
                         href={`${API_BASE_URL}/attachments/${att.id}/download`}
                         target="_blank"
                         rel="noreferrer"
                         className="btn btn-secondary btn-sm"
-                        style={{ width: '100%', justifyContent: 'center' }}
+                        style={{
+                          width: '100%',
+                          justifyContent: 'center'
+                        }}
                       >
                         View File
                       </a>
@@ -697,68 +1871,163 @@ export default function IncidentDetailPage() {
           )}
         </div>
 
-        {/* Sidebar */}
+        {/* SIDEBAR */}
         <div className="detail-sidebar">
-          {/* Risk Score */}
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', padding: 'var(--space-6)' }}>
-            <h3 style={{ fontSize: 'var(--font-size-xs)', fontWeight: 600, color: 'var(--color-text-muted)', textTransform: 'uppercase', marginBottom: '16px' }}>
+          {/* Risk score */}
+          <div
+            className="card"
+            style={{
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              padding: 'var(--space-6)'
+            }}
+          >
+            <h3
+              style={{
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 600,
+                color: 'var(--color-text-muted)',
+                textTransform: 'uppercase',
+                marginBottom: '16px'
+              }}
+            >
               Risk Assessment Score
             </h3>
-            <RiskGauge score={incident.riskScore} size={130} />
+
+            <RiskGauge
+              score={incident.riskScore}
+              size={130}
+            />
           </div>
 
-          {/* Analyst Assignment Panel */}
-          <div className="card">
-            <h3 style={{ fontSize: 'var(--font-size-xs)', fontWeight: 600, color: 'var(--color-text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>
+          {/* Analyst assignment */}
+          {!isUser() && (
+<div className="card">
+            <h3
+              style={{
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 600,
+                color: 'var(--color-text-muted)',
+                textTransform: 'uppercase',
+                marginBottom: '12px'
+              }}
+            >
               Assign Analyst
             </h3>
-            <div style={{ display: 'flex', gap: '8px' }}>
+
+            <div
+              style={{
+                display: 'flex',
+                gap: '8px'
+              }}
+            >
               <input
                 type="text"
                 className="form-control"
                 placeholder="Analyst username..."
                 value={assignedAnalyst}
-                onChange={(e) => setAssignedAnalyst(e.target.value)}
-                style={{ flex: 1, fontSize: '0.85rem' }}
+                onChange={(e) =>
+                  setAssignedAnalyst(e.target.value)
+                }
+                style={{
+                  flex: 1,
+                  fontSize: '0.85rem'
+                }}
               />
-              <button className="btn btn-secondary btn-sm" onClick={handleAssignAnalyst} disabled={updatingAnalyst}>
-                <UserPlus size={14} /> Assign
+
+              <button
+                className="btn btn-secondary btn-sm"
+                onClick={handleAssignAnalyst}
+                disabled={updatingAnalyst}
+              >
+                <UserPlus size={14} />
+                Assign
               </button>
             </div>
           </div>
+)}
 
-          {/* Admin / Analyst Actions */}
-          <div className="card">
-            <h3 style={{ fontSize: 'var(--font-size-xs)', fontWeight: 600, color: 'var(--color-text-muted)', textTransform: 'uppercase', marginBottom: '12px' }}>
+          {/* Status pipeline and admin actions */}
+          {!isUser() && (
+<div className="card">
+            <h3
+              style={{
+                fontSize: 'var(--font-size-xs)',
+                fontWeight: 600,
+                color: 'var(--color-text-muted)',
+                textTransform: 'uppercase',
+                marginBottom: '12px'
+              }}
+            >
               Update Status Pipeline
             </h3>
 
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-2)' }}>
+            <div
+              style={{
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 'var(--space-2)'
+              }}
+            >
               {statusSteps.map((st) => (
                 <button
                   key={st}
-                  className={`btn btn-sm ${incident.status === st ? 'btn-primary' : 'btn-secondary'}`}
+                  className={`btn btn-sm ${
+                    incident.status === st
+                      ? 'btn-primary'
+                      : 'btn-secondary'
+                  }`}
                   onClick={() => handleStatusUpdate(st)}
-                  disabled={updatingStatus || incident.status === st}
-                  style={{ justifyContent: 'flex-start' }}
+                  disabled={
+                    updatingStatus || incident.status === st
+                  }
+                  style={{
+                    justifyContent: 'flex-start'
+                  }}
                 >
-                  {st === 'RESOLVED' && <CheckCircle size={14} />}
-                  {st === 'INVESTIGATING' && <Search size={14} />}
-                  {st === 'OPEN' && <AlertTriangle size={14} />}
-                  {st.replace('_', ' ')}
+                  {st === 'RESOLVED' && (
+                    <CheckCircle size={14} />
+                  )}
+
+                  {st === 'INVESTIGATING' && (
+                    <Search size={14} />
+                  )}
+
+                  {st === 'OPEN' && (
+                    <AlertTriangle size={14} />
+                  )}
+
+                  {st.replace(/_/g, ' ')}
                 </button>
               ))}
 
               {isAdmin() && (
                 <>
-                  <hr style={{ border: 'none', borderTop: '1px solid var(--color-border)', margin: '12px 0' }} />
-                  <button className="btn btn-danger btn-sm" onClick={handleDelete} disabled={deleting}>
-                    <Trash2 size={14} /> Delete Incident
+                  <hr
+                    style={{
+                      border: 'none',
+                      borderTop:
+                        '1px solid var(--color-border)',
+                      margin: '12px 0'
+                    }}
+                  />
+
+                  <button
+                    className="btn btn-danger btn-sm"
+                    onClick={handleDelete}
+                    disabled={deleting}
+                  >
+                    <Trash2 size={14} />
+                    {deleting
+                      ? 'Deleting...'
+                      : 'Delete Incident'}
                   </button>
                 </>
               )}
             </div>
           </div>
+)}
         </div>
       </div>
     </div>

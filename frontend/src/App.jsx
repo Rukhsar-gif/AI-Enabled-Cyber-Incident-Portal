@@ -10,6 +10,7 @@ import IncidentsPage from './pages/IncidentsPage';
 import IncidentDetailPage from './pages/IncidentDetailPage';
 import CreateIncidentPage from './pages/CreateIncidentPage';
 import UserManagementPage from './pages/UserManagementPage';
+import CategoriesPage from './pages/CategoriesPage';
 import ReportsPage from './pages/ReportsPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import SettingsPage from './pages/SettingsPage';
@@ -34,6 +35,17 @@ function ProtectedRoute({ children }) {
 
   if (!isAuthenticated()) {
     return <Navigate to="/login" replace />;
+  }
+
+  return children;
+}
+
+// Only administrators may open these pages (the backend enforces this too).
+function AdminRoute({ children }) {
+  const { isAdmin } = useAuth();
+
+  if (!isAdmin()) {
+    return <Navigate to="/" replace />;
   }
 
   return children;
@@ -128,9 +140,23 @@ function AppRoutes() {
         path="/admin/users"
         element={
           <ProtectedRoute>
-            <AppLayout>
-              <UserManagementPage />
-            </AppLayout>
+            <AdminRoute>
+              <AppLayout>
+                <UserManagementPage />
+              </AppLayout>
+            </AdminRoute>
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/categories"
+        element={
+          <ProtectedRoute>
+            <AdminRoute>
+              <AppLayout>
+                <CategoriesPage />
+              </AppLayout>
+            </AdminRoute>
           </ProtectedRoute>
         }
       />

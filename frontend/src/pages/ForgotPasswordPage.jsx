@@ -38,7 +38,7 @@ function ForgotPasswordPage() {
         <div className="auth-logo-icon">
           <Shield size={24} />
         </div>
-        <h2>ThreatGuard</h2>
+        <h2>Defence Cyber Safety Portal</h2>
       </div>
 
       <h1 className="auth-title">Forgot your password?</h1>

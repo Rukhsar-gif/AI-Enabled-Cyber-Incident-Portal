@@ -2,8 +2,10 @@ package com.threatmgmt.service;
 
 import com.threatmgmt.dto.IncidentCollaborationEvent;
 import com.threatmgmt.model.Incident;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
 
@@ -14,23 +16,67 @@ import java.time.LocalDateTime;
 @Slf4j
 public class IncidentCollaborationPublisher {
 
-    private static final String INCIDENT_TOPIC = "/topic/incidents";
-
     private final SimpMessagingTemplate messagingTemplate;
 
-    public void publishStatusChanged(Incident incident, String previousStatus, String updatedBy) {
+    public void publishStatusChanged(
+            Incident incident,
+            String previousStatus,
+            String updatedBy
+    ) {
+
+        if (incident == null || incident.getId() == null) {
+            log.warn("Cannot publish incident update: incident or ID is null");
+            return;
+        }
+
         IncidentCollaborationEvent event = new IncidentCollaborationEvent(
-                "INCIDENT_STATUS_CHANGED",
-                incident.getId(),
+                "STATUS_CHANGED",
+                incident.getId().toString(),
                 incident.getTitle(),
                 previousStatus,
-                incident.getStatus(),
+                incident.getStatus() != null
+                        ? incident.getStatus().toString()
+                        : null,
                 updatedBy,
-                incident.getUpdatedAt() != null ? incident.getUpdatedAt() : LocalDateTime.now());
-        try {
-            messagingTemplate.convertAndSend(INCIDENT_TOPIC, event);
-        } catch (RuntimeException ex) {
-            log.warn("Unable to publish live incident status update for {}: {}", incident.getId(), ex.getMessage());
+                LocalDateTime.now()
+        );
+
+        publish(event);
+    }
+
+    public void publishCommentAdded(
+            String incidentId,
+            String updatedBy
+    ) {
+
+        if (incidentId == null || incidentId.isBlank()) {
+            log.warn("Cannot publish comment event: incident ID is missing");
+            return;
         }
+
+        IncidentCollaborationEvent event = new IncidentCollaborationEvent(
+                "COMMENT_ADDED",
+                incidentId,
+                null,
+                null,
+                null,
+                updatedBy,
+                LocalDateTime.now()
+        );
+
+        publish(event);
+    }
+
+    private void publish(IncidentCollaborationEvent event) {
+
+        String destination = "/topic/incidents/" + event.incidentId();
+
+        messagingTemplate.convertAndSend(destination, event);
+
+        log.debug(
+                "Published {} event for incident {}",
+                event.eventType(),
+                event.incidentId()
+        );
     }
 }

@@ -42,7 +42,7 @@ export default function ResetPasswordPage() {
           <div className="auth-logo-icon">
             <Shield size={24} />
           </div>
-          <h2>ThreatGuard</h2>
+          <h2>Defence Cyber Safety Portal</h2>
         </div>
 
         <h1 className="auth-title">Choose a new password</h1>
@@ -73,7 +73,7 @@ export default function ResetPasswordPage() {
               className="form-input"
               value={newPassword}
               onChange={(event) => setNewPassword(event.target.value)}
-              minLength={6}
+              minLength={8}
               required
               autoComplete="new-password"
             />
@@ -87,7 +87,7 @@ export default function ResetPasswordPage() {
               className="form-input"
               value={confirmPassword}
               onChange={(event) => setConfirmPassword(event.target.value)}
-              minLength={6}
+              minLength={8}
               required
               autoComplete="new-password"
             />

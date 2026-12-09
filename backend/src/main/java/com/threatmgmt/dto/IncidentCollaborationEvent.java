@@ -9,5 +9,6 @@ public record IncidentCollaborationEvent(
         String previousStatus,
         String status,
         String updatedBy,
-        LocalDateTime occurredAt) {
+        LocalDateTime occurredAt
+) {
 }

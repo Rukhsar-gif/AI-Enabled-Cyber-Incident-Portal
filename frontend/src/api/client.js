@@ -1,14 +1,20 @@
+
 import axios from 'axios';
 
 const getApiBaseUrl = () => {
   if (import.meta.env.VITE_API_BASE_URL) {
     return import.meta.env.VITE_API_BASE_URL;
   }
-  // If running in production browser environment (e.g. Vercel)
-  if (typeof window !== 'undefined' && window.location.hostname !== 'localhost' && window.location.hostname !== '127.0.0.1') {
+
+  if (
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
+  ) {
     return 'https://threat-incident-management.onrender.com/api/v1';
   }
-  return 'https://threat-incident-management.onrender.com/api/v1';
+
+  return 'http://localhost:8080/api/v1';
 };
 
 export const API_BASE_URL = getApiBaseUrl();
@@ -21,7 +27,7 @@ export const resolveApiUrl = (path) => {
 
 const client = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 30000, // 30 second timeout to handle backend cold starts & redeployments
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -31,48 +37,62 @@ const client = axios.create({
 client.interceptors.request.use(
   (config) => {
     const token = localStorage.getItem('token');
+
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
+
     return config;
   },
   (error) => Promise.reject(error)
 );
 
-// Response interceptor — auto-retry on cold-starts/redeployments and handle 401 auth expiry
+// Response interceptor — retry on server errors and handle 401
 client.interceptors.response.use(
   (response) => response,
   async (error) => {
     const { config, response } = error;
 
-    // Handle 401 Unauthorized
     if (response?.status === 401) {
       localStorage.removeItem('token');
       localStorage.removeItem('user');
-      if (typeof window !== 'undefined' &&
+
+      if (
+        typeof window !== 'undefined' &&
         !window.location.pathname.startsWith('/login') &&
         !window.location.pathname.startsWith('/register') &&
-        !window.location.pathname.startsWith('/reset-password')) {
+        !window.location.pathname.startsWith('/reset-password')
+      ) {
         window.location.href = '/login';
       }
+
       return Promise.reject(error);
     }
 
-    // Auto-retry on Network Errors, Timeouts, or 502/503/504 Gateway errors (Server waking up/sleeping)
     const isNetworkOrTimeout =
       !response ||
       (response.status >= 502 && response.status <= 504) ||
       error.code === 'ECONNABORTED' ||
       error.code === 'ERR_NETWORK' ||
       error.code === 'ETIMEDOUT' ||
-      (typeof error.message === 'string' && error.message.toLowerCase().includes('timeout'));
+      (typeof error.message === 'string' &&
+        error.message.toLowerCase().includes('timeout'));
 
-    // Allow maximum 2 automatic retries (total 3 attempts: initial + 2 retries)
-    if (isNetworkOrTimeout && config && (!config._retryCount || config._retryCount < 2)) {
+    if (
+      isNetworkOrTimeout &&
+      config &&
+      (!config._retryCount || config._retryCount < 2)
+    ) {
       config._retryCount = (config._retryCount || 0) + 1;
-      const delay = Math.pow(2, config._retryCount) * 1000; // 2s on retry 1, 4s on retry 2
-      console.warn(`[ThreatGuard API] Server is starting or deploying (Retry ${config._retryCount}/2). Retrying in ${delay / 1000}s...`);
+
+      const delay = Math.pow(2, config._retryCount) * 1000;
+
+      console.warn(
+        `[ThreatGuard API] Server is starting or deploying (Retry ${config._retryCount}/2). Retrying in ${delay / 1000}s...`
+      );
+
       await new Promise((resolve) => setTimeout(resolve, delay));
+
       return client(config);
     }
 
@@ -84,8 +104,10 @@ client.interceptors.response.use(
 export const authAPI = {
   login: (credentials) => client.post('/auth/login', credentials),
   register: (data) => client.post('/auth/register', data),
-  forgotPassword: (identifier) => client.post('/auth/forgot-password', { identifier }),
-  resetPassword: (token, newPassword) => client.post('/auth/reset-password', { token, newPassword }),
+  forgotPassword: (identifier) =>
+    client.post('/auth/forgot-password', { identifier }),
+  resetPassword: (token, newPassword) =>
+    client.post('/auth/reset-password', { token, newPassword }),
 };
 
 // ========== Incidents API ==========
@@ -95,38 +117,94 @@ export const incidentsAPI = {
   getById: (id) => client.get(`/incidents/${id}`),
   create: (incident) => client.post('/incidents', incident),
   update: (id, incident) => client.put(`/incidents/${id}`, incident),
-  updateStatus: (id, status) => client.patch(`/incidents/${id}/status?status=${status}`),
-  assignAnalyst: (id, analystUsername, analystName) => client.patch(`/incidents/${id}/assign`, { analystUsername, analystName }),
-  toggleChecklist: (id, itemId) => client.patch(`/incidents/${id}/checklist/${itemId}/toggle`),
+
+  // Save complete AI threat assessment for an incident
+  saveAiAssessment: (id, analysis) =>
+    client.post(`/incidents/${id}/ai-assessment`, analysis),
+
+  // Persist analyst verification of the AI assessment
+  reviewAiAssessment: (id) =>
+    client.patch(`/incidents/${id}/ai-assessment/review`),
+
+  updateStatus: (id, status) =>
+    client.patch(`/incidents/${id}/status?status=${status}`),
+
+  assignAnalyst: (id, analystUsername, analystName) =>
+    client.patch(`/incidents/${id}/assign`, {
+      analystUsername,
+      analystName,
+    }),
+
+  toggleChecklist: (id, itemId) =>
+    client.patch(`/incidents/${id}/checklist/${itemId}/toggle`),
+
   getRelated: (id) => client.get(`/incidents/${id}/related`),
   delete: (id) => client.delete(`/incidents/${id}`),
-  search: (query) => client.get(`/incidents/search?q=${encodeURIComponent(query)}`),
-  getBySeverity: (severity) => client.get(`/incidents/severity/${severity}`),
-  getByStatus: (status) => client.get(`/incidents/status/${status}`),
+
+  search: (query) =>
+    client.get(`/incidents/search?q=${encodeURIComponent(query)}`),
+
+  getBySeverity: (severity) =>
+    client.get(`/incidents/severity/${severity}`),
+
+  getByStatus: (status) =>
+    client.get(`/incidents/status/${status}`),
+
   getStats: () => client.get('/incidents/stats'),
   getAnalytics: () => client.get('/incidents/analytics'),
 };
 
+// ========== Incident Categories API ==========
+export const categoriesAPI = {
+  getAll: (includeInactive = false) =>
+    client.get('/categories', { params: { includeInactive } }),
+  create: (category) => client.post('/categories', category),
+  update: (id, category) => client.put(`/categories/${id}`, category),
+  deactivate: (id) => client.delete(`/categories/${id}`),
+};
+
+// ========== AI Threat Analysis API ==========
+export const analysisAPI = {
+  analyze: (data) => client.post('/analysis/analyze', data),
+
+  getRecommendations: (category, severity) =>
+    client.get('/analysis/recommendations', {
+      params: { category, severity },
+    }),
+};
+
 // ========== Comments API ==========
 export const commentsAPI = {
-  getByIncident: (incidentId) => client.get(`/incidents/${incidentId}/comments`),
-  add: (incidentId, content) => client.post(`/incidents/${incidentId}/comments`, { content }),
-  delete: (incidentId, commentId) => client.delete(`/incidents/${incidentId}/comments/${commentId}`),
+  getByIncident: (incidentId) =>
+    client.get(`/incidents/${incidentId}/comments`),
+
+  add: (incidentId, content) =>
+    client.post(`/incidents/${incidentId}/comments`, { content }),
+
+  delete: (incidentId, commentId) =>
+    client.delete(`/incidents/${incidentId}/comments/${commentId}`),
 };
 
 // ========== Attachments API ==========
 export const attachmentsAPI = {
-  getByIncident: (incidentId) => client.get(`/attachments/incident/${incidentId}`),
-  upload: (incidentId, formData) => client.post(`/attachments/upload/${incidentId}`, formData, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  }),
+  getByIncident: (incidentId) =>
+    client.get(`/attachments/incident/${incidentId}`),
+
+  upload: (incidentId, formData) =>
+    client.post(`/attachments/upload/${incidentId}`, formData, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    }),
+
   delete: (id) => client.delete(`/attachments/${id}`),
+
   getFileUrl: (fileUrl) => resolveApiUrl(fileUrl),
 };
 
 // ========== Audit Logs API ==========
 export const auditLogsAPI = {
-  getByIncident: (incidentId) => client.get(`/audit-logs/incident/${incidentId}`),
+  getByIncident: (incidentId) =>
+    client.get(`/audit-logs/incident/${incidentId}`),
+
   getAll: () => client.get('/audit-logs'),
 };
 
@@ -141,7 +219,8 @@ export const notificationsAPI = {
 // ========== Users API ==========
 export const usersAPI = {
   getAll: () => client.get('/users'),
-  updateRole: (id, role) => client.patch(`/users/${id}/role`, { role }),
+  updateRole: (id, role) =>
+    client.patch(`/users/${id}/role`, { role }),
 };
 
 export default client;

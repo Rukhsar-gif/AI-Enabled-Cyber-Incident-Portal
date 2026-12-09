@@ -13,11 +13,12 @@ import {
   CheckCheck,
   FileText,
   Settings,
-  BarChart2
+  BarChart2,
+  Tags
 } from 'lucide-react';
 
 export default function Navbar() {
-  const { user, logout, isAdmin } = useAuth();
+  const { user, logout, isAdmin, roleLabel } = useAuth();
   const location = useLocation();
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -68,11 +69,14 @@ export default function Navbar() {
     <aside className="sidebar-nav">
       {/* Brand Header */}
       <div className="sidebar-brand">
-        <Link to="/" className="sidebar-brand-link">
+        <Link to="/" className="sidebar-brand-link" title="AI-Enabled Cyber Incident & Safety Web Portal for Defence">
           <div className="sidebar-brand-icon">
             <Shield size={20} />
           </div>
-          <span className="sidebar-brand-text">ThreatGuard</span>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            <span className="sidebar-brand-text" style={{ fontSize: '13px', lineHeight: 1.2 }}>Defence Cyber Portal</span>
+            <span style={{ fontSize: '10px', color: '#818cf8', fontWeight: 600, letterSpacing: '0.04em' }}>AI SAFETY PLATFORM</span>
+          </div>
         </Link>
       </div>
 
@@ -102,6 +106,10 @@ export default function Navbar() {
             <Link to="/admin/users" className={`sidebar-link ${isActive('/admin/users')}`}>
               <Users size={18} />
               <span>User Admin</span>
+            </Link>
+            <Link to="/admin/categories" className={`sidebar-link ${isActive('/admin/categories')}`}>
+              <Tags size={18} />
+              <span>Categories</span>
             </Link>
           </>
         )}
@@ -193,7 +201,7 @@ export default function Navbar() {
         <div className="sidebar-user-info">
           <div className="sidebar-user-name">{user?.username}</div>
           <div className="sidebar-user-role">
-            {isAdmin() ? 'Administrator' : 'SOC Analyst'}
+            {roleLabel()}
           </div>
         </div>
         <button className="btn btn-ghost btn-sm" onClick={logout} title="Logout" style={{ padding: '6px' }}>
