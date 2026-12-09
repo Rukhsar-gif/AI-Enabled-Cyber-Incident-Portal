@@ -24,7 +24,7 @@ This project is an academic prototype designed for defence-oriented cybersecurit
 
 ### 1. AI-Based Threat Analysis
 
-The backend includes a rule-based threat analysis module designed to support:
+The backend implements a rule-based threat analysis service designed to support:
 
 - Threat category classification.
 - Confidence scoring.
@@ -59,6 +59,7 @@ The current Copilot uses keyword-based query matching and rule-based decision su
 - Maintain investigation checklists.
 - Collaborate through incident comments.
 - Track incident resolution.
+- Retrieve paginated and filtered incident records.
 
 ### 4. Dashboard and Analytics
 
@@ -77,6 +78,7 @@ The current Copilot uses keyword-based query matching and rule-based decision su
 - Protected backend API endpoints.
 - Password reset functionality.
 - Administrative user management.
+- Protected super administrator access.
 
 ### 6. Reports and Documentation
 
@@ -134,6 +136,8 @@ The current implementation does not require an external LLM API or model trainin
 | Security framework | MITRE ATT&CK |
 | Version control | Git and GitHub |
 | Build tools | Maven and npm |
+| Automated testing | JUnit, Mockito |
+| Continuous integration | GitHub Actions |
 
 ## System Architecture
 
@@ -157,10 +161,12 @@ flowchart TD
 
 | Role | Responsibilities |
 |---|---|
-| User | Report incidents and track authorized incident records |
-| Analyst | Investigate assigned incidents and review threat assessments |
-| Administrator | Manage users, incidents, assignments and categories |
-| Super Administrator | Protected administrative access |
+| User (`ROLE_USER`) | Report incidents and track authorized incident records |
+| Analyst (`ROLE_ANALYST`) | Investigate assigned incidents and review threat assessments |
+| Administrator (`ROLE_ADMIN`) | Manage users, incidents, assignments and categories |
+| Super Administrator (`ROLE_SUPER_ADMIN`) | Protected administrative access |
+
+Public registration creates regular user accounts. Privileged roles are managed through authorized administrative workflows.
 
 ## Installation and Setup
 
@@ -205,7 +211,14 @@ Replace all placeholders with your own configuration values. Generate a unique c
 
 Never commit actual passwords, API keys or JWT secrets to GitHub.
 
-The first administrator can be configured using the application's administrator bootstrap environment variables.
+For a fresh installation, the first administrator can be configured using the following environment variables:
+
+```env
+APP_BOOTSTRAP_ADMIN_USERNAME=your_admin_username
+APP_BOOTSTRAP_ADMIN_PASSWORD=your_secure_admin_password
+```
+
+Use a strong, unique administrator password.
 
 ### 3. Start the Backend
 
@@ -240,16 +253,63 @@ Swagger UI:
 
 http://localhost:8080/swagger-ui.html
 
+OpenAPI specification:
+
+http://localhost:8080/v3/api-docs
+
 | Endpoint | Purpose |
 |---|---|
 | `/api/v1/auth` | Authentication |
 | `/api/v1/incidents` | Incident management |
+| `/api/v1/incidents/analytics` | Incident analytics and dashboard metrics |
+| `/api/v1/incidents/page` | Paginated and filtered incident retrieval |
+| `/api/v1/incidents/stats` | Incident statistics |
 | `/api/v1/analysis/analyze` | Threat analysis |
 | `/api/v1/categories` | Category management |
 | `/api/v1/users` | User management |
 | `/api/v1/attachments` | Evidence management |
 | `/api/v1/notifications` | Notifications |
 | `/api/v1/audit-logs` | Audit logging |
+
+Protected endpoints require authentication and appropriate authorization.
+
+## Technical Implementation and Security Notes
+
+### Rule-Based Threat Analysis
+
+The rule-based threat analysis service operates within the Spring Boot backend and provides deterministic threat assessment results without requiring an external large language model.
+
+Automated assessments are intended to support human decision-making and require analyst verification.
+
+### Database Management
+
+PostgreSQL serves as the primary database for application records. Flyway manages versioned database migrations, while Spring Data JPA and Hibernate support data persistence.
+
+### Evidence File Storage
+
+Evidence files are stored in the filesystem location configured by `file.upload-dir`, with `uploads` as the documented default directory.
+
+Production deployments require appropriate persistent storage, access controls and backup procedures.
+
+### Audit Logging
+
+Audit logs record security-related activities, incident updates, assignments, comments and investigation events; database-level immutability is not claimed.
+
+### Administrative Security
+
+The `ROLE_SUPER_ADMIN` role provides protected administrative access. Privileged operations are restricted through role-based authorization.
+
+### Caching
+
+Redis supports application caching. The application also includes an in-memory cache fallback when Redis is unavailable.
+
+### Configuration Security
+
+- Keep environment variables and credentials outside version control.
+- Use strong passwords and unique JWT secrets.
+- Do not enable demo accounts in public deployments.
+- Protect incident evidence and sensitive information.
+- Review automated threat assessments before taking operational action.
 
 ## Project Structure
 
@@ -270,12 +330,53 @@ AI-Enabled-Cyber-Incident-Portal/
 │   │   ├── pages/
 │   │   └── utils/
 │   └── package.json
+├── .github/
+│   └── workflows/
 ├── docker-compose.yml
 ├── README.md
 ├── CHANGES.md
 ├── LICENSE
 └── .gitignore
 ```
+
+## Testing and Quality Assurance
+
+The project includes automated tests for backend services, security components, REST API controllers and documentation consistency.
+
+### Backend Testing
+
+From the project root:
+
+```bash
+cd backend
+mvn test --batch-mode
+```
+
+### Frontend Testing and Build
+
+From the project root:
+
+```bash
+cd frontend
+npm install
+npm run lint
+npm run build
+```
+
+### Continuous Integration
+
+GitHub Actions automatically runs frontend and backend checks when changes are pushed to the repository.
+
+The automated test suite covers areas including:
+
+- Authentication and JWT security.
+- Incident management.
+- Threat analysis.
+- Incident analytics.
+- Password reset.
+- Evidence attachment handling.
+- API documentation.
+- Documentation alignment.
 
 ## Advantages
 
@@ -291,6 +392,7 @@ AI-Enabled-Cyber-Incident-Portal/
 
 - Threat analysis relies on predefined rules and heuristics.
 - The SOC Copilot does not currently use a generative AI model.
+- Confidence scores are heuristic assessments rather than calibrated statistical probabilities.
 - Automated classifications require analyst verification.
 - The application is an academic prototype and has not been certified for operational defence deployment.
 
@@ -312,7 +414,8 @@ AI-Enabled-Cyber-Incident-Portal/
 
 **Domain:** Cybersecurity, Artificial Intelligence and Full-Stack Web Development
 
-**GitHub Repository:**  
+**GitHub Repository:**
+
 https://github.com/Rukhsar-gif/AI-Enabled-Cyber-Incident-Portal
 
 ## Acknowledgements
@@ -329,4 +432,4 @@ Credit is retained for the original project and its contributors. Changes made i
 
 ## License
 
-This project retains the original MIT License. See the LICENSE file for details.
+This project retains the original MIT License. See the [LICENSE](LICENSE) file for details.
