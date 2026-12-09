@@ -1,337 +1,332 @@
-# 🛡️ ThreatGuard - Threat Incident Management System (SOC Platform)
+# 🛡️ AI-Enabled Cyber Incident and Safety Web Portal for Defence
 
-[![Build Status](https://img.shields.io/badge/CI%2FCD-GitHub%20Actions-blue.svg)](https://github.com/Pranav-0440/threat-incident-management/actions)
-[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-3.3.5-brightgreen.svg)](https://spring.io/projects/spring-boot)
-[![Java](https://img.shields.io/badge/Java-21-orange.svg)](https://www.oracle.com/java/)
-[![React](https://img.shields.io/badge/React-19.2-61dafb.svg)](https://react.dev/)
-[![Redis](https://img.shields.io/badge/Cache-Redis%20%2F%20Upstash-DC382D.svg)](https://redis.io/)
-[![Supabase](https://img.shields.io/badge/Database-Supabase%20PostgreSQL-3ECF8E.svg)](https://supabase.com/)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Contributing](https://img.shields.io/badge/Contributions-Welcome-brightgreen.svg)](CONTRIBUTING.md)
-[![Code of Conduct](https://img.shields.io/badge/Code%20of%20Conduct-v2.1-orange.svg)](CODE_OF_CONDUCT.md)
+**Major Project | ThreatGuard – Defence Cyber Security Operations Center**
 
-**ThreatGuard** is a full-stack Security Operations Center (SOC) reference application for reporting, investigating, triaging, collaborating on, and resolving physical and cybersecurity incidents.
+## Project Overview
 
-Built with a **Spring Boot 3.3** backend, **Redis (Upstash)** in-memory cache layer, **Supabase PostgreSQL** (with an optional local PostgreSQL container), and a responsive **React 19** dashboard. The AI features are a rule-based threat analysis service that runs inside the Spring Boot backend (`POST /api/v1/analysis/analyze`); it does not call an external LLM service, so it works offline and gives repeatable results.
+The AI-Enabled Cyber Incident and Safety Web Portal for Defence is a full-stack cybersecurity incident management application designed to support incident reporting, threat assessment, investigation, monitoring and resolution.
 
----
+The system combines rule-based intelligent threat analysis, automated risk assessment and security operations management within a centralized web portal.
 
-## 📸 Enterprise Platform Highlights
+This project is an academic prototype designed for defence-oriented cybersecurity use cases.
 
-<p align="center">
-  <img src="https://github.com/user-attachments/assets/415c6acf-da2a-4c86-96ce-82f375a27fde" alt="ThreatGuard SOC Intelligence Dashboard" width="900" style="border-radius: 12px; box-shadow: 0 10px 30px -10px rgba(0,0,0,0.5); max-width: 100%; height: auto;" />
-</p>
+## Project Objectives
 
----
+- Provide a centralized platform for cybersecurity incident reporting.
+- Automate threat classification and risk assessment.
+- Identify and prioritize critical security incidents.
+- Provide cybersecurity mitigation recommendations.
+- Support security analysts during incident investigation.
+- Maintain role-based access control and accountability.
+- Improve cybersecurity awareness and incident response.
 
-## 🏛️ System Architecture
+## Key Features
+
+### 1. AI-Based Threat Analysis
+
+The backend includes a rule-based threat analysis module designed to support:
+
+- Threat category classification.
+- Confidence scoring.
+- Severity assessment.
+- Risk score calculation.
+- Incident priority recommendations.
+- Threat indicator identification.
+- Category-specific mitigation recommendations.
+- Analyst review of automated assessments.
+
+The system uses deterministic rules rather than a trained machine-learning model.
+
+### 2. SOC Copilot
+
+An interactive security assistant that processes available incident records and supports:
+
+- Automated incident summaries.
+- Highest-risk incident identification.
+- Critical threat identification.
+- Cybersecurity mitigation recommendations.
+- MITRE ATT&CK technique mapping.
+- Investigation guidance.
+
+The current Copilot uses keyword-based query matching and rule-based decision support without relying on an external generative AI service.
+
+### 3. Incident Management
+
+- Report new cybersecurity incidents.
+- Track incident status and severity.
+- Assign incidents to security analysts.
+- Upload supporting evidence.
+- Maintain investigation checklists.
+- Collaborate through incident comments.
+- Track incident resolution.
+
+### 4. Dashboard and Analytics
+
+- Total incident statistics.
+- Critical and high-severity incident monitoring.
+- Interactive charts and visual analytics.
+- Risk-based incident prioritization.
+- Incident filtering and searching.
+- Incident lifecycle monitoring.
+
+### 5. Authentication and Security
+
+- JWT-based authentication.
+- BCrypt password hashing.
+- Role-based access control.
+- Protected backend API endpoints.
+- Password reset functionality.
+- Administrative user management.
+
+### 6. Reports and Documentation
+
+- PDF incident report generation.
+- CSV data export.
+- Executive incident summaries.
+- Investigation timelines.
+- Audit logs.
+- In-app notifications.
+
+### 7. Category Management
+
+Administrators can manage incident categories, update category descriptions and enable or disable categories.
+
+## AI Implementation
+
+The project uses a rule-based intelligent decision-support approach inspired by symbolic AI.
+
+| Component | Approach |
+|---|---|
+| Threat analysis | Rule-based classification |
+| Confidence assessment | Heuristic scoring |
+| Risk assessment | Deterministic risk calculation |
+| Incident prioritization | Risk-based sorting |
+| SOC Copilot | Keyword-based query processing |
+| Threat identification | Severity-based filtering |
+| Mitigation | Predefined cybersecurity recommendations |
+| MITRE ATT&CK | Rule-based technique mapping |
+
+### AI Processing Workflow
+
+1. A user reports a cybersecurity incident.
+2. The system processes the incident description.
+3. Predefined rules identify relevant threat indicators.
+4. The threat analysis module suggests classification and risk assessment.
+5. Mitigation recommendations are provided.
+6. Security analysts review the assessment and investigate the incident.
+7. Incident status and resolution details are recorded.
+
+The current implementation does not require an external LLM API or model training. Google Gemini integration and machine-learning-based threat detection are proposed future enhancements.
+
+## Technology Stack
+
+| Layer | Technology |
+|---|---|
+| Frontend | React.js, Vite, JavaScript |
+| Backend | Java 21, Spring Boot 3.3 |
+| Database | PostgreSQL |
+| ORM | Spring Data JPA, Hibernate |
+| Authentication | Spring Security, JWT |
+| Database migrations | Flyway |
+| Caching | Redis |
+| API documentation | Swagger / OpenAPI |
+| AI approach | Rule-based reasoning and heuristic analysis |
+| Security framework | MITRE ATT&CK |
+| Version control | Git and GitHub |
+| Build tools | Maven and npm |
+
+## System Architecture
 
 ```mermaid
-graph TD
-    User([Browser Client / React 19 App]) -->|HTTPS / REST API| Nginx[Production / Vercel]
-    Nginx -->|JWT Bearer Auth| SpringBoot[Spring Boot 3.3.5 Backend Service]
-    
-    subgraph Caching & Persistence
-        SpringBoot -->|Fast Cache Lookup <1ms| Redis[(Redis / Upstash Cache)]
-        Redis -.->|Cache Miss / Eviction| Postgres[(Supabase PostgreSQL)]
-        SpringBoot -->|Spring Data JPA| Postgres
-        SpringBoot -->|Configured filesystem| UploadsDir[uploads/ File Store]
-        SpringBoot -.->|Optional search fallback| Elasticsearch[(Elasticsearch)]
-    end
-
-    subgraph Application Services
-        SpringBoot -->|Risk score and priority calculation| RiskEngine[Deterministic Risk Calculator]
-        SpringBoot -->|Audit logging service| AuditLogs[(Audit Log Records)]
-        SpringBoot -->|Notification service| Notifications[In-App Notifications]
-    end
+flowchart TD
+    A[User / Security Analyst / Administrator] --> B[React Frontend]
+    B --> C[Spring Boot REST API]
+    C --> D[Authentication and Authorization]
+    C --> E[Incident Management Service]
+    C --> F[Rule-Based Threat Analysis]
+    E --> G[(PostgreSQL Database)]
+    F --> E
+    E --> H[Risk Assessment]
+    E --> I[Reports and Analytics]
+    B --> J[SOC Copilot]
+    J --> C
+    J --> K[MITRE ATT&CK Mapping]
 ```
 
-PostgreSQL is the backend system of record. Evidence files use the local filesystem path configured by `file.upload-dir` (default `uploads`); production deployments therefore require persistent/shared storage or an explicitly configured storage provider.
+## User Roles
 
----
+| Role | Responsibilities |
+|---|---|
+| User | Report incidents and track authorized incident records |
+| Analyst | Investigate assigned incidents and review threat assessments |
+| Administrator | Manage users, incidents, assignments and categories |
+| Super Administrator | Protected administrative access |
 
-## ⚡ Redis In-Memory Caching Layer
-
-ThreatGuard integrates **Spring Cache + Spring Data Redis (Lettuce)** to eliminate repeated database roundtrips during authentication and active investigation workflows:
-
-| Cache Region | Target Method | TTL | Eviction Strategy |
-| :--- | :--- | :--- | :--- |
-| `userDetails` | `UserService.loadUserByUsername()` | **10 minutes** | Cleared on registration (`registerUser`) & role updates (`updateUserRole`) |
-| `incidents` | `IncidentService.getIncidentById()` | **5 minutes** | Auto-evicted on updates |
-| `default` | General cached entities | **15 minutes** | Automatic TTL expiration |
-
----
-
-## 🚀 Key Feature Modules
-
-### 1. 🔒 Hardened Authentication & Role-Based Access Control (RBAC)
-- **Public sign-up creates a `ROLE_USER` account only.** A regular user can report incidents, upload evidence and follow only their own incidents. Nobody can pick a privileged role at registration.
-- **Roles**: `ROLE_USER` (report and track own incidents), `ROLE_ANALYST` (investigate assigned incidents, update status, review AI output), `ROLE_ADMIN` (see all incidents, assign analysts, manage users and categories, statistics) and `ROLE_SUPER_ADMIN` (protected; treated as administrator and analyst).
-- **Roles are read from the database on every request**, so demoting an account takes effect immediately instead of when its token expires.
-- **First administrator**: set `APP_BOOTSTRAP_ADMIN_USERNAME` and `APP_BOOTSTRAP_ADMIN_PASSWORD` once; the account is created at start-up. Administrators then promote other accounts from **User Admin**.
-- **Password rules**: 8-100 characters with at least one letter and one number; passwords are stored as BCrypt hashes.
-- **Login Identifier**: Authentication accepts either username or registered email address.
-- **Admin User Management Console (`/admin/users`)**: Dedicated admin control panel to view registered analyst accounts, manage roles (`ANALYST` / `ADMIN`), and review active assigned workloads.
-
-### 2. 🕵️ Security Analyst Investigation Workspace
-- **Tabbed Workspace (`IncidentDetailPage.jsx`)**:
-  - **Overview**: High-level metadata, risk assessment score gauge (0-100), client-side executive summary preview, and 6-item interactive SOC investigation checklist.
-  - **Timeline**: Vertical Jira-style chronological history rendering audit-log records.
-  - **Comments**: Threaded investigation discussion box.
-  - **Evidence Files**: Multi-media file manager supporting screenshots, log files, PDFs, audio/video.
-- **Lifecycle Stepper**: Visual 5-step progress pipeline (`OPEN` → `INVESTIGATING` → `WAITING_EVIDENCE` → `RESOLVED` → `CLOSED`).
-
-### 3. AI Threat Analysis
-- **Backend analysis service (`ThreatAnalysisService`)**: analyses the complaint text, predicts a threat category with a confidence score, suggests severity, risk score and priority, lists the matched indicators and generates recommendations for that category. It runs automatically when an incident is reported and can be re-run from the incident page.
-- **Analyst review**: analysts can mark the AI classification as reviewed (`PATCH /api/v1/incidents/{id}/ai-assessment/review`).
-- **Admin-managed categories**: administrators add, edit, disable and enable categories from **Categories** (`/api/v1/categories`).
-
-#### Additional client-side helpers
-- **Floating Assistant (`AiCopilotWidget.jsx`)**: An authenticated client-side helper that fetches incidents and applies deterministic keyword rules for common investigation prompts.
-- **Auto-Suggestion (`CreateIncidentPage.jsx`)**: A local keyword heuristic suggests severity, category, priority (`P1-P4`), and risk score; the user remains responsible for the submitted values.
-- **Executive Summary Preview (`IncidentDetailPage.jsx`)**: Generates a deterministic client-side summary from incident fields. There is no external LLM or backend AI endpoint in the current implementation.
-
-### 4. 📊 Dashboard Analytics & Interactive Workspaces
-- **Clickable Dashboard KPI Cards**: Click "Open Incidents" or "Critical Alerts" on `DashboardPage.jsx` to open the workspace pre-filtered.
-- **Visual Analytics**: Interactive Severity Breakdown Donut Charts and Lifecycle Pipeline Bar Charts.
-- **"My Incidents" Workspace Tabs**: Sub-header tabs for *All Incidents*, *Assigned to Me*, *Reported by Me*, and *Resolved*.
-- **Starred Saved Presets Bar**: 1-Click filter shortcuts (`★ P1 Critical`, `★ Assigned To Me`, `★ High Risk (>70)`, `★ Today's Incidents`).
-
-### 5. 📄 Executive Reports & Data Exporter
-- **1-Click PDF Report Generator**: Produces branded Executive Incident Summaries with risk gauges and incident metadata; any AI-labelled notes are client-side text, not external model output.
-- **Bulk CSV Exporter**: Exports filtered incident tables into downloadable CSV spreadsheets.
-
-### 6. Audit Logs & In-App Notifications
-- **Audit Logging Service**: Records creation, status updates, assignments, checklist toggles, comments, and attachment uploads with actor metadata and timestamps. The current application does not provide audit-log mutation endpoints; database-level immutability is not claimed here.
-- **Notification Center Drawer**: Real-time notification drawer in `Navbar.jsx` with unread counter badge and "Mark all read" capabilities.
-
----
-
-## ⚖️ Risk Score & Priority Matrix Formula
-
-ThreatGuard calculates a risk score (0-100) from severity and category weights, assigning an SLA priority window:
-
-$$\text{Risk Score} = \text{Severity Weight} + \text{Category Weight}$$
-
-| Severity Factor | Points | Category Factor | Points |
-| :--- | :---: | :--- | :---: |
-| **CRITICAL** | +50 | **WORKPLACE_VIOLENCE** | +30 |
-| **HIGH** | +35 | **CYBER_THREAT** | +25 |
-| **MEDIUM** | +20 | **THREAT** | +20 |
-| **LOW** | +10 | **SUSPICIOUS_ACTIVITY** | +15 |
-| | | **PHYSICAL_SECURITY** | +15 |
-
-### Priority & Target Response SLA Windows
-| Priority | Trigger Criteria | Target SLA |
-| :--- | :--- | :---: |
-| 🔴 **P1 - Critical** | Severity = CRITICAL or Risk Score $\ge 70$ | **4 Hours** |
-| 🟠 **P2 - High** | Severity = HIGH or Risk Score $\ge 50$ | **8 Hours** |
-| 🟡 **P3 - Medium** | Severity = MEDIUM or Risk Score $\ge 30$ | **24 Hours** |
-| 🟢 **P4 - Low** | Severity = LOW or Risk Score $< 30$ | Standard queue |
-
----
-
-## 🔌 REST API Reference & Interactive Docs
-
-Interactive OpenAPI documentation is available when running the backend:
-- **Swagger UI**: [http://localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html)
-- **OpenAPI JSON Spec**: [http://localhost:8080/v3/api-docs](http://localhost:8080/v3/api-docs)
-
-### Core Endpoints
-
-#### Authentication (`/api/v1/auth`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/auth/register` | Public | Registers a new user with selected role (`ANALYST` or `ADMIN`) |
-| `POST` | `/api/v1/auth/login` | Public | Authenticates credentials against database and returns JWT token |
-| `POST` | `/api/v1/auth/forgot-password` | Public | Requests a reset link using a username or email without revealing account existence |
-| `POST` | `/api/v1/auth/reset-password` | Public | Applies a valid, unexpired, single-use reset token to a new BCrypt password |
-
-#### Categories (`/api/v1/categories`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/categories` | Authenticated | List active categories (`?includeInactive=true` for admins) |
-| `POST` | `/api/v1/categories` | Admin | Add a category |
-| `PUT` | `/api/v1/categories/{id}` | Admin | Rename, re-describe, enable or disable a category |
-| `DELETE` | `/api/v1/categories/{id}` | Admin | Disable a category (soft delete; existing incidents keep it) |
-
-#### Incidents (`/api/v1/incidents`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/incidents` | Authenticated | Legacy unpaged list of security incidents |
-| `GET` | `/api/v1/incidents/page` | Authenticated | Get bounded, filtered, stably sorted incident pages |
-| `GET` | `/api/v1/incidents/{id}` | Authenticated | Get detailed incident by ID |
-| `GET` | `/api/v1/incidents/{id}/related` | Authenticated | Get matching historical incidents |
-| `GET` | `/api/v1/incidents/search?q=` | Authenticated | Full-text PostgreSQL native search |
-| `GET` | `/api/v1/incidents/stats` | Authenticated | Get scoped dashboard counts and risk metrics |
-| `GET` | `/api/v1/incidents/analytics` | Authenticated | Get server-derived scoped analytics metrics |
-| `POST` | `/api/v1/incidents` | User, Analyst, Admin | Report a new security incident |
-| `PUT` | `/api/v1/incidents/{id}` | Analyst, Admin | Update incident details |
-| `PATCH` | `/api/v1/incidents/{id}/status` | Admin, Super Admin | Update lifecycle status (`OPEN`, `INVESTIGATING`, etc.) |
-| `PATCH` | `/api/v1/incidents/{id}/assign` | Admin, Super Admin | Assign analyst to incident |
-| `PATCH` | `/api/v1/incidents/{id}/checklist/{itemId}/toggle` | Admin, Super Admin | Toggle investigation checklist item |
-| `DELETE` | `/api/v1/incidents/{id}` | Admin, Super Admin | Delete incident record |
-
-#### Evidence (`/api/v1/attachments`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/attachments/upload/{incidentId}` | Authenticated | Store an incident attachment on the configured backend filesystem |
-| `GET` | `/api/v1/attachments/incident/{incidentId}` | Authenticated | List attachments for an incident |
-| `GET` | `/api/v1/attachments/files/{fileName}` | Authenticated | Stream an attachment by stored filename |
-| `DELETE` | `/api/v1/attachments/{id}` | Authenticated | Delete an attachment record and local file |
-
-#### Comments (`/api/v1/incidents/{incidentId}/comments`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `POST` | `/api/v1/incidents/{incidentId}/comments` | Authenticated | Add a comment using the authenticated user as author |
-| `GET` | `/api/v1/incidents/{incidentId}/comments` | Authenticated | List incident comments |
-| `DELETE` | `/api/v1/incidents/{incidentId}/comments/{commentId}` | Admin, Super Admin | Delete an incident comment subject to service authorization |
-
-#### Audit Logs (`/api/v1/audit-logs`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/audit-logs/incident/{incidentId}` | Authenticated | List logs associated with an incident |
-| `GET` | `/api/v1/audit-logs` | Admin | List all audit logs |
-
-#### Notifications (`/api/v1/notifications`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/notifications` | Authenticated | List notifications for the authenticated user |
-| `GET` | `/api/v1/notifications/unread-count` | Authenticated | Return the authenticated user’s unread count |
-| `PATCH` | `/api/v1/notifications/{id}/read` | Authenticated | Mark one notification as read |
-| `PATCH` | `/api/v1/notifications/read-all` | Authenticated | Mark all notifications as read |
-
-#### User Management (`/api/v1/users`)
-| Method | Endpoint | Access | Description |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/api/v1/users` | Admin, Super Admin | Get user workload summaries |
-| `PATCH` | `/api/v1/users/{id}/role` | Admin, Super Admin | Update user role (`ANALYST` / `ADMIN`) |
-
----
-
-## 🛠️ Local Development Setup
+## Installation and Setup
 
 ### Prerequisites
-- **Java 21 JDK** (Eclipse Temurin recommended)
-- **Maven 3.9+**
-- **Node.js 20+** / **Node.js 22+**
-- **Redis Server** or **Upstash Account** *(Optional local Docker container available)*
 
----
+- Java JDK 21
+- Apache Maven
+- Node.js 20 or above
+- PostgreSQL
+- Redis, if required by the selected configuration
+- Git
 
-### 1. Environment Configuration
+### 1. Clone the Repository
 
-Create `backend/.env` in the backend root:
+```bash
+git clone https://github.com/Rukhsar-gif/AI-Enabled-Cyber-Incident-Portal.git
+cd AI-Enabled-Cyber-Incident-Portal
+```
+
+### 2. Configure the Database
+
+Install and start PostgreSQL.
+
+Create a `.env` file inside the `backend` directory and configure the required environment variables.
 
 ```env
-# Database (Supabase or Local PostgreSQL)
 SPRING_DATASOURCE_URL=jdbc:postgresql://localhost:5432/postgres
 SPRING_DATASOURCE_USERNAME=postgres
-SPRING_DATASOURCE_PASSWORD=your_postgres_password
+SPRING_DATASOURCE_PASSWORD=your_database_password
 
-# Security & JWT
-JWT_SECRET=OGY0ZTIxYTljM2Q1YjdlMGYxYTJiM2M0ZDVlNmY3YThiOWMwZDFlMmYzYTRiNWM2ZDdlOGY5YTBiMWMyZDNlNA==
+JWT_SECRET=your_secure_base64_encoded_secret
 
-# Redis Caching (Upstash or Local)
 REDIS_HOST=localhost
 REDIS_PORT=6379
 REDIS_PASSWORD=
 REDIS_SSL=false
+
+APP_SEED_ENABLED=false
 ```
 
----
+Replace all placeholders with your own configuration values. Generate a unique cryptographically secure JWT secret.
 
-### Database Migrations
+Never commit actual passwords, API keys or JWT secrets to GitHub.
 
-The backend uses **Flyway** to apply versioned PostgreSQL migrations from `backend/src/main/resources/db/migration`. Hibernate is configured with `ddl-auto: validate`, so application startup verifies the schema but never alters production tables implicitly. The baseline migration `V1__baseline_schema.sql` creates the current ThreatGuard schema for a new database and adds indexes used by incident and related-resource lookups.
+The first administrator can be configured using the application's administrator bootstrap environment variables.
 
-For a fresh local database, configure `backend/.env` and start the backend normally. Flyway creates the schema and records its version in `flyway_schema_history` before Hibernate validates the mapped entities:
+### 3. Start the Backend
 
 ```bash
 cd backend
 mvn spring-boot:run
 ```
 
-For an existing database created by Hibernate or an earlier deployment, keep `spring.flyway.baseline-on-migrate=true` and `spring.flyway.baseline-version=0`. Flyway records the existing schema as the starting point and then applies versioned migrations; the baseline uses idempotent `CREATE ... IF NOT EXISTS` statements so it can safely add any missing baseline objects. Review future migration SQL in staging before production and never edit an already-applied migration; add the next version instead, such as `V2__add_incident_index.sql`.
+Backend URL:
 
-Automated tests that do not connect to PostgreSQL can use the `test` profile, which disables Flyway and schema validation:
+http://localhost:8080
 
-```bash
-cd backend
-mvn test -Dspring.profiles.active=test --batch-mode
-```
+Flyway manages the database schema migrations during application startup.
 
-Production deployments should run the same application artifact against the target database, allow Flyway to complete before serving traffic, and fail startup if migration or schema validation fails. Do not restore `ddl-auto: update` in production.
+### 4. Start the Frontend
 
----
-
-### 2. Start Backend Service (Spring Boot)
-
-```bash
-cd backend
-mvn spring-boot:run
-```
-> Server runs on **`http://localhost:8080`**.
-
----
-
-### 3. Start Frontend Dashboard (React + Vite)
+Open a separate terminal from the project root.
 
 ```bash
 cd frontend
 npm install
 npm run dev
 ```
-> Dashboard runs on **`http://localhost:5173`**.
 
----
+Frontend URL:
 
-## 🧪 Testing & Quality Assurance
+http://localhost:5173
 
-```bash
-# Backend unit & integration test suite
-cd backend
-mvn test --batch-mode
+## API Documentation
 
-# Frontend linter & production bundle verification
-cd frontend
-npm run lint
-npm run build
+Swagger UI:
+
+http://localhost:8080/swagger-ui.html
+
+| Endpoint | Purpose |
+|---|---|
+| `/api/v1/auth` | Authentication |
+| `/api/v1/incidents` | Incident management |
+| `/api/v1/analysis/analyze` | Threat analysis |
+| `/api/v1/categories` | Category management |
+| `/api/v1/users` | User management |
+| `/api/v1/attachments` | Evidence management |
+| `/api/v1/notifications` | Notifications |
+| `/api/v1/audit-logs` | Audit logging |
+
+## Project Structure
+
+```text
+AI-Enabled-Cyber-Incident-Portal/
+├── backend/
+│   ├── src/
+│   │   ├── main/
+│   │   │   ├── java/
+│   │   │   └── resources/
+│   │   └── test/
+│   └── pom.xml
+├── frontend/
+│   ├── src/
+│   │   ├── api/
+│   │   ├── components/
+│   │   ├── context/
+│   │   ├── pages/
+│   │   └── utils/
+│   └── package.json
+├── docker-compose.yml
+├── README.md
+├── CHANGES.md
+├── LICENSE
+└── .gitignore
 ```
 
----
+## Advantages
 
-## 🤝 Contributing
+- Centralized cybersecurity incident management.
+- Automated and explainable threat assessment.
+- Improved incident prioritization.
+- Structured security investigation workflows.
+- Reduced manual effort in incident analysis.
+- Role-based access to security information.
+- No external generative AI dependency in the current threat analysis workflow.
 
-Contributions are warmly welcomed! Please read our [**Contributing Guide**](CONTRIBUTING.md) and [**Code of Conduct**](CODE_OF_CONDUCT.md) for full details on our branching workflow, code conventions, and pull request process.
+## Limitations
 
-1. Fork the repo & create your feature branch: `git checkout -b feat/your-feature-name`
-2. Commit your changes following [Conventional Commits](https://www.conventionalcommits.org/): `git commit -m 'feat: add new feature'`
-3. Push to your branch: `git push origin feat/your-feature-name`
-4. Open a **Pull Request**
+- Threat analysis relies on predefined rules and heuristics.
+- The SOC Copilot does not currently use a generative AI model.
+- Automated classifications require analyst verification.
+- The application is an academic prototype and has not been certified for operational defence deployment.
 
----
+## Future Scope
 
-## 📄 License
+- Google Gemini or locally hosted LLM integration.
+- Machine-learning-based cyber threat classification.
+- Real-time anomaly detection.
+- Advanced threat intelligence integration.
+- Automated security alert correlation.
+- Predictive cybersecurity analytics.
+- Enhanced monitoring and incident response automation.
 
-Distributed under the **MIT License**. See [`LICENSE`](LICENSE) for details.
+## Academic Project Details
 
+**Project Title:** AI-Enabled Cyber Incident and Safety Web Portal for Defence
 
----
+**Project Type:** College Major Project
 
-## ▶️ Quick Start With Demo Data
+**Domain:** Cybersecurity, Artificial Intelligence and Full-Stack Web Development
 
-1. Backend (`backend/`): run with the `local` profile, which uses an in-memory H2 database and creates demo data:
-   `mvn spring-boot:run -Dspring-boot.run.profiles=local`
-2. Frontend (`frontend/`): `npm install && npm run dev`, then open http://localhost:5173
-3. Sign in with a demo account (password `Demo@12345`):
+**GitHub Repository:**  
+https://github.com/Rukhsar-gif/AI-Enabled-Cyber-Incident-Portal
 
-| Username | Role | What to try |
-| :--- | :--- | :--- |
-| `admin` | Administrator | Dashboard statistics, all incidents, assign analysts, **User Admin**, **Categories** |
-| `analyst1`, `analyst2` | SOC Analyst | Assigned incidents, status updates, AI review |
-| `user1`, `user2` | User | Report an incident, view own incident history |
+## Acknowledgements
 
-Ten sample incidents (ransomware, phishing, intrusion, insider threat, ...) are created with AI classification, risk score and recommendations already filled in.
+This academic project is adapted from the open-source ThreatGuard Threat Incident Management System.
 
-Demo data is controlled by `APP_SEED_ENABLED` (default `false` outside the `local` profile). **Never enable it on a public deployment**, because the demo accounts share a well-known password. See `backend/.env.example` and `frontend/.env.example` for all settings.
+Original repository:
+
+https://github.com/Pranav-0440/threat-incident-management
+
+The adapted version focuses on defence-oriented cybersecurity incident management, rule-based threat assessment and security operations workflows.
+
+Credit is retained for the original project and its contributors. Changes made in the adapted version are documented through the repository's commit history and CHANGES.md.
+
+## License
+
+This project retains the original MIT License. See the LICENSE file for details.
